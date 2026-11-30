@@ -45,9 +45,19 @@ SQLite runs in `WAL` mode (`busy_timeout=15000`), so CLI commands can run safely
 | `sync-prs` | Refresh open PR blocker statuses (all tracked PRs or specific specs) | `--pr '73064,pingcap/tiflash#11155'`, `--min-quota` |
 | `pending` | Export pending, re-triage, or note-backfill bundle with rubric and PR file clues | `--out`, `--only-pending`, `--only-retriage`, `--numbers`, `--re-triage`, `--backfill-notes`, `--compact` |
 | `triage` | Validate and apply triage decisions from a JSON file, stdin, or quick flags | `--file`, `--stdin`, `--dry-run`, `--skip-todo`, `--skip-conflicts`, `--ack-retriage`, `--exclude` |
+| `record-verification` | Append one reviewed TiDB observation from JSON on stdin to the bound workbench | `--remote`, `--token`, `--db` (local test) |
 | `backup` | Create a consistent online SQLite snapshot (local or remote) | `--out`, `--remote`, `--token` |
 
 Bind a Git checkout to its deployed workbench once with `triage-hub bind https://your-host`. Run `triage-hub bind` to show the saved URL. All worktrees of the repository share this Git-local setting. The CLI reads URL-specific maintainer tokens from `triage-hub/credentials.json` in the user configuration directory (mode `0600`, JSON object keyed by canonical workbench URL). An explicit `--token` or non-empty `TRIAGE_HUB_TOKEN` overrides the stored credential. For commands other than `serve`, the target precedence is explicit `--remote`, explicit `--db` (local SQLite), `TRIAGE_HUB_URL`, then the repository binding. Unbound projects retain the SQLite default. A bound remote request reports authentication or connection errors directly. To remove the binding, run `git config --local --unset triagehub.workbench`.
+
+The SQLite `issues.reproduction_steps` column stores the reporter’s Markdown from recognized reproduction sections, including fenced SQL. Opening an older database writable backfills the column from cached bodies. Run `sync-issues --full --skip-prs` on the bound workbench (add an explicit `--db PATH` for a local test) to fetch bodies for tracked issues missing them. An empty value means no steps were extracted. Reports with instructions only in comments or attachments may have an empty value.
+
+For offline analysis, query the SQLite file directly or export one issue with its cached body, recent comments, and reproduction steps:
+
+```sh
+sqlite3 -readonly data/tidb_triage.db 'SELECT reproduction_steps FROM issues WHERE number = 69967'
+./bin/triage-hub pending --db data/tidb_triage.db --re-triage 69967 --enrich-prs=false --compact
+```
 
 Typical sync and triage cycle:
 
@@ -162,3 +172,5 @@ See [`docs/AI_TRIAGE_PLAYBOOK.md`](docs/AI_TRIAGE_PLAYBOOK.md#6-state--version-m
 | `seed/` | Initial dataset snapshot (`initial_dataset.json`) loaded when starting with an empty database |
 | `docs/` | Domain rules, classification taxonomy, and state lifecycle reference (`AI_TRIAGE_PLAYBOOK.md`) |
 | `.agents/skills/` | Agent triage workflow (`tidb-optimizer-triage/SKILL.md`) |
+
+The SQLite table `issue_verifications` keeps one observed TiDB execution or environment blocker per issue scenario and attempt. See [TiDB execution during bug triage](docs/AI_TRIAGE_PLAYBOOK.md#tidb-execution-during-bug-triage) for the run, reduction, recording and offline lookup workflow.

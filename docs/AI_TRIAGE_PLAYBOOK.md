@@ -138,3 +138,22 @@ Every issue carries `version: {"review": N, "notes": M}`, which persists across 
 - **Snapshot ordering**: Workbench responses carry a monotonic `snapshot_revision`; the frontend ignores stale responses so arrival order cannot roll back newer state.
 - **Draft lifecycle**: Version conflicts keep user-edited draft fields behind **Review latest**. Drafts live in browser memory: passive token-session expiry suspends them until **Unlock RW** re-authenticates in-page, whereas **Sign in with GitHub** performs a full-page OAuth redirect that clears in-memory drafts (as does explicit logout).
 - **Post-commit recovery**: If a write commits in SQLite but reading the response snapshot fails (`committed: true`), the UI reloads state instead of retrying the mutation.
+
+## TiDB execution during bug triage
+
+For a retained bug, read the issue body, reproduction steps, expected behavior and version. Identify each distinct scenario and its comparison criterion. Use a disposable TiDB database with the required release, storage engine, settings, fixtures and topology. Review the instructions before running them. Capture the version from the instance with `SELECT tidb_version()` and run the reported case first.
+
+When the reported symptom occurs, remove unused data, columns, SQL and settings. Rerun the reduced script from an empty database and keep a control query when it explains the discrepancy. Record the replayed SQL and observed rows, error or plan. If the symptom is absent, record the executed script, expected and actual result, and which build or conditions were tested. When a prerequisite is missing, record the specific blocker and any preflight observations. Leave unexamined issues without an attempt. Record different scenarios or builds separately.
+
+Append each observation to the bound workbench with `triage-hub record-verification < attempt.json`. Use an explicit `--db PATH` for a local test. For a pending candidate, keep the payload until the issue is accepted, then submit it against the same workbench. The JSON keys match the columns below, except that SQLite supplies the ID, repository, and recording time. Supply the pending or re-triage export’s `updated_at` as `issue_updated_at`. Use status `reproduced`, `not_reproduced`, or `blocked`. Store a plain SQL script in `case_sql`, the required setup in `environment`, and the expected and actual observations as text. A blocked run may leave unexecuted fields empty. Supply a reason for every blocked or negative result.
+
+For a multi-session replay, use native JSON in `case_steps_json` and `step_results_json`. Omit `case_sql`. Set `format_version` to 1 and describe the fresh database and setup in `prerequisites`. List each statement in execution order as `{"id":"before","session":"A","sql":"..."}`. Open each named connection on first use, keep it open, and wait for each statement to finish. Capture diagnostic SQL on the same connection immediately after the statement it describes. Record a disconnect as the final `interrupted` observation of a blocked attempt. During review, check that each step contains one SQL statement and its observation belongs to that statement; the recording command stores observations and performs no SQL replay.
+
+In `checks`, give each prerequisite and the single symptom a `kind`, `step_ids` and readable `description` of the required or correct behavior. For the symptom also supply `reported_behavior`. Split independently decidable symptoms into separate scenarios. Supply results in step order with `step_id`, `outcome` (`ok`, `sql_error` or `interrupted`), and `observation`. A `sql_error` also needs its numeric `error_code` and may be followed by diagnostic steps. Compare against the same checks on both builds. A partial match, failed control, or missing prerequisite is blocked; explain the evidence gap in `reason`. Blocked runs may store only the observed prefix. Include the intended target in `environment` even if the build cannot be resolved or started. Fill `tidb_version` from the instance actually used. Preserve the original run in the summary when recording the reduced replay.
+
+```sql
+SELECT id, number, scenario, status, issue_updated_at, recorded_at,
+       tidb_version, environment, case_sql, case_steps_json, step_results_json,
+       expected, actual, reason
+FROM issue_verifications WHERE number = 73030 ORDER BY id DESC;
+```

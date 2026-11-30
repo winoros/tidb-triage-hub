@@ -381,6 +381,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/state", s.handleGetState)
 	s.mux.HandleFunc("GET /api/dataset.json", s.handleGetDatasetJSON)
 	s.mux.HandleFunc("GET /api/triage/pending", s.handleGetTriagePending)
+	s.mux.HandleFunc("POST /api/triage/verifications", s.handleRecordVerification)
 	s.mux.HandleFunc("POST /api/triage/decisions", s.handlePostTriageDecisions)
 	s.mux.HandleFunc("GET /api/admin/backup.db", s.handleGetBackupDB)
 	s.mux.HandleFunc("PATCH /api/issues/{number}/triage", s.handlePatchIssueTriage)
@@ -690,6 +691,30 @@ func (s *Server) handleGetTriagePending(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	writeJSON(w, http.StatusOK, bundle)
+}
+
+func (s *Server) handleRecordVerification(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireTriageSession(w, r); !ok || !s.guardMutation(w, r) {
+		return
+	}
+	v, err := store.DecodeVerification(r.Body)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	id, err := s.store.RecordVerification(v)
+	if err != nil {
+		switch {
+		case errors.Is(err, store.ErrOverrideConflict):
+			writeErr(w, http.StatusConflict, err)
+		case errors.Is(err, store.ErrInvalidInput):
+			writeErr(w, http.StatusBadRequest, err)
+		default:
+			writeErr(w, http.StatusInternalServerError, err)
+		}
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]int64{"id": id})
 }
 
 func (s *Server) handlePostTriageDecisions(w http.ResponseWriter, r *http.Request) {

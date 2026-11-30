@@ -312,6 +312,7 @@ func (sy *Syncer) BuildPendingBundle(ctx context.Context, opts PendingBundleOpti
 	exportedAt := snapshot.ExportedAt
 	for i := range pending {
 		p := &pending[i]
+		p.ReproductionSteps = model.ReproductionSteps(p.Body)
 		if p.Clues == nil {
 			p.Clues = triage.ExtractClues(p.Title, p.Body, p.Labels, p.RecentComments, p.PRDetails)
 		}

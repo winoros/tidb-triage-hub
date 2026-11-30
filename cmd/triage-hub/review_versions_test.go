@@ -164,3 +164,71 @@ func TestExistingEmptyDatabaseDryRunUsesDefaultSeed(t *testing.T) {
 		}
 	}
 }
+
+func TestRecordVerificationFromReviewedExport(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "verification.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	const stamp = "2026-11-30T00:00:00Z"
+	ds := model.Dataset{Records: []model.IssueRecord{{Number: 1, Title: "planner issue", UpdatedAt: stamp, Cat: "MEDIUM", Severity: "MAJOR", Subsystem: "logical_rewrite"}}}
+	if err := st.IngestSyncedDataset(ds, nil); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(server.New(st, syncer.NewWithRunner(st, &fakeGraphQLRunner{}), server.Options{AuthToken: "token"}).Handler())
+	defer srv.Close()
+	t.Setenv("TRIAGE_HUB_URL", srv.URL)
+	t.Setenv("TRIAGE_HUB_TOKEN", "token")
+	var out, diag bytes.Buffer
+	if err := executePending([]string{"--re-triage", "1", "--enrich-prs=false", "--compact"}, &out, &diag); err != nil {
+		t.Fatal(err)
+	}
+	var bundle struct {
+		Rows []model.RetriageCandidate `json:"retriage_candidates"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &bundle); err != nil || len(bundle.Rows) != 1 || bundle.Rows[0].UpdatedAt != stamp {
+		t.Fatalf("invalid reviewed timestamp: %+v (%v)", bundle, err)
+	}
+	v := store.Verification{Number: 1, IssueUpdatedAt: bundle.Rows[0].UpdatedAt, Scenario: "plan", Status: "blocked", Environment: "UniStore", Reason: "missing fixture"}
+	run := func(args []string) error {
+		t.Helper()
+		raw, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out.Reset()
+		return recordVerification(args, bytes.NewReader(raw), &out)
+	}
+	if err := run([]string{"--token", "bad-token"}); err == nil {
+		t.Fatal("invalid token accepted")
+	}
+	if err := run(nil); err != nil || out.String() != "1\n" {
+		t.Fatalf("remote write: %q, %v", out.String(), err)
+	}
+	if err := run([]string{"--db", "file:" + st.DBPath() + "?mode=rw"}); err != nil || out.String() != "2\n" {
+		t.Fatalf("local write: %q, %v", out.String(), err)
+	}
+	v.Reason = "\t\n"
+	if err := run(nil); err == nil || !strings.Contains(err.Error(), "HTTP 400") {
+		t.Fatalf("blank blocker reason: %v", err)
+	}
+	v.Reason = "missing fixture"
+	v.IssueUpdatedAt = ""
+	if err := run(nil); err == nil || !strings.Contains(err.Error(), "HTTP 400") {
+		t.Fatalf("missing revision: %v", err)
+	}
+	v.IssueUpdatedAt = stamp
+	v.Results = []store.StepResult{}
+	if err := run(nil); err == nil || !strings.Contains(err.Error(), "HTTP 400") {
+		t.Fatalf("remote accepted orphan results: %v", err)
+	}
+	v.Results = nil
+	ds.Records[0].UpdatedAt = "2026-12-01T00:00:00Z"
+	if err := st.IngestSyncedDataset(ds, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(nil); err == nil || !strings.Contains(err.Error(), "HTTP 409") {
+		t.Fatalf("remote accepted stale revision: %v", err)
+	}
+}

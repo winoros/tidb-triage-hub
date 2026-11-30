@@ -2072,12 +2072,13 @@ func (s *Store) resolvePendingCandidateInTx(tx *sql.Tx, number int, req model.Pe
 
 	if _, err := tx.Exec(`
 INSERT INTO issues(
-  repo, number, title, body, author, assignees_json, created, created_at, updated_at,
+  repo, number, title, body, reproduction_steps, author, assignees_json, created, created_at, updated_at,
   labels_json, is_canonical, is_customer, gh_severity,
   auto_cat, auto_severity, auto_subsystem, auto_is_borderline, auto_force_keep, auto_note_zh, auto_note_en
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(repo, number) DO UPDATE SET
   title=excluded.title,
+  reproduction_steps=CASE WHEN excluded.body != '' THEN excluded.reproduction_steps ELSE issues.reproduction_steps END,
   body=CASE WHEN excluded.body != '' THEN excluded.body ELSE issues.body END,
   author=excluded.author,
   assignees_json=excluded.assignees_json,
@@ -2093,7 +2094,7 @@ ON CONFLICT(repo, number) DO UPDATE SET
   auto_force_keep=excluded.auto_force_keep,
   auto_note_zh=excluded.auto_note_zh,
   auto_note_en=excluded.auto_note_en`,
-		DefaultRepo, pc.Number, pc.Title, pc.Body, pc.Author, string(asgJSON), created, pc.CreatedAt, pc.UpdatedAt,
+		DefaultRepo, pc.Number, pc.Title, pc.Body, model.ReproductionSteps(pc.Body), pc.Author, string(asgJSON), created, pc.CreatedAt, pc.UpdatedAt,
 		string(lbsJSON), boolToInt(isCan), boolToInt(isCust), ghSev,
 		req.Cat, req.Severity, req.Subsystem, boolToInt(req.IsBorderlineKept), boolToInt(req.ForceKeep), "", "",
 	); err != nil {

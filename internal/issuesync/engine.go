@@ -33,6 +33,7 @@ type TrackedPRLink struct {
 }
 
 type TrackedIssueState struct {
+	MissingBody bool
 	Number      int
 	Title       string
 	UpdatedAt   string
@@ -427,6 +428,8 @@ func (it gqlFullIssueNode) toLiveUpdate() LiveIssueUpdate {
 
 	upd := LiveIssueUpdate{
 		Number:            it.Number,
+		HasBody:           true,
+		Body:              it.Body,
 		Title:             it.Title,
 		Author:            author,
 		Assignees:         assignees,
@@ -441,8 +444,6 @@ func (it gqlFullIssueNode) toLiveUpdate() LiveIssueUpdate {
 		TimelineTruncated: it.TimelineItems.TotalCount > len(it.TimelineItems.Nodes),
 	}
 	if it.Comments != nil {
-		upd.HasBody = true
-		upd.Body = it.Body
 		upd.HasComments = true
 		cmts := make([]model.PendingComment, 0, len(it.Comments.Nodes))
 		for _, c := range it.Comments.Nodes {
@@ -1348,7 +1349,7 @@ func (e *Engine) PlanSync(ctx context.Context, state SyncState, opts Options) (S
 		if prChanged {
 			prChangedNums = append(prChangedNums, num)
 		}
-		if metaChanged || prChanged || upd.HasComments {
+		if metaChanged || prChanged || upd.HasComments || (prev.MissingBody && upd.Body != "") {
 			updatedIssues = append(updatedIssues, upd)
 		}
 	}

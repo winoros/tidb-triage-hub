@@ -58,6 +58,16 @@ Use `triage_rubric` and `valid_enums` in the `pending` output (`cat`, `severity`
   - When comments mention an unlinked PR on a retained issue, add `"manual_pr_links": {"73100": ["pingcap/tidb#73200"]}`. Re-exporting kernel PRs on a writable DB (`pending --re-triage <num> --compact`) fetches `pr_details` directly; run `sync-prs` for non-kernel repos or full blocker refresh, and pass `--pr '<spec>'` only to retry a `NOT_FOUND` lookup or pin an isolated PR to the PR Status Board.
 - **Write concise bilingual notes**: Follow `triage_rubric.note_style_guide` (`zh-CN` and `en`, wrapping Go symbols, SQL clauses, hints, and sysvars in paired backticks). Length checks count **total UTF-8 runes including backticked ASCII identifiers** on `notes` and real bugs (`EASY`/`MEDIUM`/`HARD`): length outliers emit warnings unless `--strict-notes` is passed, while empty fields, `TODO:` prefixes, identical `zh-CN`/`en`, missing Chinese characters in `zh-CN`, and unmatched backticks always fail.
 
+#### Verify a bug on TiDB
+
+1. Read the cached issue body, reproduction steps and relevant comments. If extraction returned no steps, inspect the body and comments for a case. Identify the reported symptom, expected result and any required settings, data, storage engine or topology. For a dry run, describe the targets, setup and comparison without executing the case or recording an outcome.
+2. By default, run the issue's steps on **both current upstream TiDB master and the latest published stable 8.5.x release**. Resolve the master commit and release tag at verification time. If the issue specifies a special build, upgrade path or environment, follow those instructions and document how they change the targets or setup. A version listed as reporter metadata alone does not override the default pair.
+3. Start each target with fresh equivalent test data and the required configuration. Capture the actual build using `SELECT tidb_version()`. Run the original case and compare its rows, error or plan with the issue's stated expectation on each target independently.
+4. If the symptom reproduces, simplify the case and replay it from a clean database. Compare the same reduced case on both applicable targets and keep the original observations if the reduction changes either outcome.
+5. Prepare a separate observation for each target and scenario with its exact build, environment, executed case, expected and actual result. Use `reproduced` for an observed match to the reported symptom, `not_reproduced` for a completed run where the symptom was absent, and `blocked` with the missing prerequisite when the test could not be completed. For a blocked target, distinguish the intended build from any build actually started.
+
+For cases spanning multiple connections, follow the [structured replay format](../../../docs/AI_TRIAGE_PLAYBOOK.md#tidb-execution-during-bug-triage). Review the per-step observations against the individual SQL statements. Keep the exported `updated_at` in the payload as `issue_updated_at`. A tracked issue can be recorded immediately. For a pending candidate, keep the payload until Step 5.
+
 ### Step 4: Deduplicate surviving new issues
 
 Run full deduplication on surviving real-bug (`EASY`/`MEDIUM`/`HARD`) and `ENHANCEMENT` candidates (plus any item with explicit duplicate clues). Skip external dedup lookups for items already ruled out as non-optimizer `exclude_issues`, `FILTER_RANDOM_FUZZ`, `FILTER_AI_OBSCURE`, or already fixed on `master`.
@@ -128,6 +138,7 @@ Save the payload to a JSON file so `--dry-run` and the live apply reuse the exac
 
 - Verify zero errors **and** inspect `skipped_conflicts` in the JSON output: remote mode defaults to `--skip-conflicts=true` and exits `0` when conflicts are skipped; pass `--skip-conflicts=false` to fail the batch instead.
 - `--dry-run` never reserves versions. Without an existing local SQLite file or explicit `--seed-json`, local `--dry-run` checks syntax and rubric rules only (`db_validated: false`), while the live run validates against the initialized DB.
+- After a live acceptance, submit that issue’s prepared payloads to the same workbench with `triage-hub record-verification < attempt.json` (explicit `--db PATH` for local tests). Excluded, skipped or conflicted candidates have no successful acceptance in this batch. If the reviewed timestamp is stale, re-export and check the changed evidence before submitting.
 - Report the run outcome and per-issue table following [Section 3](#3-reporting-triage-results).
 
 ## 2. Targeted Operations

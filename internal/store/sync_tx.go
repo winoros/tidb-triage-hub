@@ -64,7 +64,7 @@ WHERE issue_repo = ?`, DefaultRepo)
 	tracked := make(map[int]issuesync.TrackedIssueState)
 	iRows, err := s.db.Query(`
 SELECT
-  i.number, i.title, i.updated_at, i.labels_json, i.is_canonical,
+  i.number, i.title, i.updated_at, i.labels_json, i.is_canonical, i.body = '',
   COALESCE(NULLIF(o.cat, ''), i.auto_cat),
   COALESCE(NULLIF(o.severity, ''), i.auto_severity),
   CASE
@@ -83,7 +83,7 @@ WHERE i.repo = ?`, DefaultRepo)
 			lbsJSON   string
 			isCan, fk int
 		)
-		if err := iRows.Scan(&tr.Number, &tr.Title, &tr.UpdatedAt, &lbsJSON, &isCan, &tr.Cat, &tr.Severity, &fk); err != nil {
+		if err := iRows.Scan(&tr.Number, &tr.Title, &tr.UpdatedAt, &lbsJSON, &isCan, &tr.MissingBody, &tr.Cat, &tr.Severity, &fk); err != nil {
 			_ = iRows.Close()
 			return issuesync.SyncState{}, err
 		}
@@ -766,12 +766,13 @@ FROM archived_issues WHERE repo = ? AND number = ?`, DefaultRepo, upd.Number).Sc
 		}
 		if _, err := tx.Exec(`
 INSERT INTO issues(
-  repo, number, title, body, author, assignees_json, created, created_at, updated_at,
+  repo, number, title, body, reproduction_steps, author, assignees_json, created, created_at, updated_at,
   labels_json, is_canonical, is_customer, gh_severity,
   auto_cat, auto_severity, auto_subsystem, auto_is_borderline, auto_force_keep, auto_note_zh, auto_note_en
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(repo, number) DO UPDATE SET
   title=excluded.title,
+  reproduction_steps=CASE WHEN ? = 1 THEN excluded.reproduction_steps ELSE issues.reproduction_steps END,
   body=CASE WHEN ? = 1 THEN excluded.body ELSE issues.body END,
   author=excluded.author,
   assignees_json=excluded.assignees_json,
@@ -780,10 +781,10 @@ ON CONFLICT(repo, number) DO UPDATE SET
   is_canonical=excluded.is_canonical,
   is_customer=excluded.is_customer,
   gh_severity=excluded.gh_severity`,
-			DefaultRepo, upd.Number, upd.Title, bodyVal, upd.Author, string(asgJSON), upd.Created, upd.CreatedAt, upd.UpdatedAt,
+			DefaultRepo, upd.Number, upd.Title, bodyVal, model.ReproductionSteps(bodyVal), upd.Author, string(asgJSON), upd.Created, upd.CreatedAt, upd.UpdatedAt,
 			string(lbsJSON), boolToInt(upd.IsCanonical), boolToInt(upd.IsCustomer), upd.GHSeverity,
 			cat, sev, sub, bdr, fk, nZh, nEn,
-			boolToInt(upd.HasBody),
+			boolToInt(upd.HasBody), boolToInt(upd.HasBody),
 		); err != nil {
 			return issuesync.SyncAppliedOutcome{}, err
 		}
@@ -847,6 +848,7 @@ ON CONFLICT(repo, number) DO UPDATE SET
 UPDATE issues
 SET
   title = ?,
+  reproduction_steps = CASE WHEN ? = 1 THEN ? ELSE reproduction_steps END,
   body = CASE WHEN ? = 1 THEN ? ELSE body END,
   author = ?,
   assignees_json = ?,
@@ -856,7 +858,7 @@ SET
   is_customer = ?,
   gh_severity = ?
 WHERE repo = ? AND number = ?`,
-				upd.Title, boolToInt(upd.HasBody), upd.Body, upd.Author, string(asgJSON),
+				upd.Title, boolToInt(upd.HasBody), model.ReproductionSteps(upd.Body), boolToInt(upd.HasBody), upd.Body, upd.Author, string(asgJSON),
 				upd.UpdatedAt, upd.UpdatedAt, string(lbsJSON),
 				boolToInt(upd.IsCanonical), boolToInt(upd.IsCustomer), upd.GHSeverity,
 				DefaultRepo, upd.Number,
@@ -1952,6 +1954,7 @@ func listRetriageCandidatesFrom(q sqlExecQuerier, onlyFlagged bool, specificNums
 	}
 
 	cmtsByNum := make(map[int][]model.PendingComment, len(matched))
+	stepsByNum := make(map[int]string, len(matched))
 	bodyByNum := make(map[int]string, len(matched))
 	for start := 0; start < len(matched); start += sqlInChunkSize {
 		end := start + sqlInChunkSize
@@ -1992,18 +1995,19 @@ func listRetriageCandidatesFrom(q sqlExecQuerier, onlyFlagged bool, specificNums
 		}
 		_ = rows.Close()
 
-		bRows, err := q.Query(`SELECT number, body FROM issues WHERE repo = ? AND number IN (`+inClause+`)`, queryArgs...)
+		bRows, err := q.Query(`SELECT number, body, reproduction_steps FROM issues WHERE repo = ? AND number IN (`+inClause+`)`, queryArgs...)
 		if err != nil {
 			return nil, err
 		}
 		for bRows.Next() {
 			var n int
-			var body string
-			if err := bRows.Scan(&n, &body); err != nil {
+			var body, steps string
+			if err := bRows.Scan(&n, &body, &steps); err != nil {
 				_ = bRows.Close()
 				return nil, err
 			}
 			if matchedSet[n] && body != "" {
+				stepsByNum[n] = steps
 				bodyByNum[n] = body
 			}
 		}
@@ -2021,26 +2025,28 @@ func listRetriageCandidatesFrom(q sqlExecQuerier, onlyFlagged bool, specificNums
 			return nil, err
 		}
 		out = append(out, model.RetriageCandidate{
-			PRDetails:        details,
-			Version:          r.Version,
-			Number:           r.Number,
-			URL:              fmt.Sprintf("https://github.com/pingcap/tidb/issues/%d", r.Number),
-			Title:            r.Title,
-			Body:             bodyByNum[r.Number],
-			Author:           r.Author,
-			IsCanonical:      r.IsCanonical,
-			CurrentCat:       r.Cat,
-			CurrentSeverity:  r.Severity,
-			CurrentSubsys:    r.Subsystem,
-			IsBorderlineKept: r.IsBorderlineKept,
-			ForceKeep:        r.ForceKeep,
-			CurrentNote:      r.Note,
-			Labels:           r.Labels,
-			PRs:              r.PRs,
-			TriagedAt:        r.TriagedAt,
-			Reasons:          nonNilSlice(r.RetriageReasons),
-			Details:          nonNilSlice(r.RetriageDetails),
-			RecentComments:   cmtsByNum[r.Number],
+			UpdatedAt:         r.UpdatedAt,
+			PRDetails:         details,
+			Version:           r.Version,
+			Number:            r.Number,
+			URL:               fmt.Sprintf("https://github.com/pingcap/tidb/issues/%d", r.Number),
+			Title:             r.Title,
+			Body:              bodyByNum[r.Number],
+			ReproductionSteps: stepsByNum[r.Number],
+			Author:            r.Author,
+			IsCanonical:       r.IsCanonical,
+			CurrentCat:        r.Cat,
+			CurrentSeverity:   r.Severity,
+			CurrentSubsys:     r.Subsystem,
+			IsBorderlineKept:  r.IsBorderlineKept,
+			ForceKeep:         r.ForceKeep,
+			CurrentNote:       r.Note,
+			Labels:            r.Labels,
+			PRs:               r.PRs,
+			TriagedAt:         r.TriagedAt,
+			Reasons:           nonNilSlice(r.RetriageReasons),
+			Details:           nonNilSlice(r.RetriageDetails),
+			RecentComments:    cmtsByNum[r.Number],
 		})
 	}
 	return out, nil

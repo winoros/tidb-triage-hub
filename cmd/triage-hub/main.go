@@ -37,6 +37,7 @@ Usage:
   triage-hub sync-issues [flags]  Run incremental (or --full) issue + PR sync
   triage-hub pending [flags]      Export pending / re-triage / note-backfill bundle with Rubric & PR clues
   triage-hub triage [flags]       Validate & apply AI/human triage decisions (local SQLite or --remote)
+  triage-hub record-verification [flags]     Save one observed TiDB verification from JSON on stdin
   triage-hub backup [flags]       Create an online SQLite backup snapshot (from --remote or local --db)
 
 Remote / Auth Environment Variables:
@@ -73,6 +74,8 @@ func dispatchCLI(args []string, stdin io.Reader, stdout, stderr io.Writer) error
 			return executePending(args[1:], stdout, stderr)
 		case "triage":
 			return executeTriage(args[1:], stdin, stdout, stderr)
+		case "record-verification":
+			return recordVerification(args[1:], stdin, stdout)
 		case "backup":
 			return executeBackup(args[1:], stdout)
 		case "help", "-h", "--help":
@@ -953,4 +956,52 @@ func executeBackup(args []string, stdout io.Writer) error {
 		"size_bytes": sz,
 	})
 	return nil
+}
+
+func recordVerification(args []string, stdin io.Reader, stdout io.Writer) error {
+	fs := flag.NewFlagSet("record-verification", flag.ContinueOnError)
+	path := fs.String("db", envOrDefault("TRIAGE_HUB_DB", "data/tidb_triage.db"), "SQLite database file path")
+	rem := bindRemoteFlags(fs)
+	if err := rem.parse(fs, args); err != nil {
+		return err
+	}
+	if fs.NArg() != 0 {
+		return errors.New("record-verification expects a JSON object on stdin")
+	}
+	v, err := store.DecodeVerification(stdin)
+	if err != nil {
+		return err
+	}
+	var id int64
+	if rem.enabled() {
+		rc, err := newRemoteClient(*rem, 30*time.Second)
+		if err != nil {
+			return err
+		}
+		var reply struct {
+			ID int64 `json:"id"`
+		}
+		if err := rc.doJSON(context.Background(), http.MethodPost, "/api/triage/verifications", nil, v, &reply); err != nil {
+			return err
+		}
+		if reply.ID <= 0 {
+			return errors.New("workbench did not return a verification ID")
+		}
+		id = reply.ID
+	} else {
+		if _, err := os.Stat(store.ResolveLocalDBPath(*path)); err != nil {
+			return err
+		}
+		st, err := store.Open(*path)
+		if err != nil {
+			return err
+		}
+		defer st.Close()
+		id, err = st.RecordVerification(v)
+		if err != nil {
+			return err
+		}
+	}
+	_, err = fmt.Fprintln(stdout, id)
+	return err
 }

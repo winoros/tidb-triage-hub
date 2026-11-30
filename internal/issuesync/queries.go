@@ -2,6 +2,7 @@ package issuesync
 
 const IssueFieldsFragment = `
 fragment IssueFields on Issue {
+  body
   number
   title
   state
@@ -62,7 +63,6 @@ fragment IssueFields on Issue {
 const IssueDetailFieldsFragment = IssueFieldsFragment + `
 fragment IssueDetailFields on Issue {
   ...IssueFields
-  body
   comments(last: 15) {
     totalCount
     nodes {

@@ -1,12 +1,15 @@
 package store
 
 import (
+	"database/sql"
 	"fmt"
 	"net/url"
 	"strings"
+
+	"github.com/winoros/tidb-triage-hub/internal/model"
 )
 
-const schemaVersion = 6
+const schemaVersion = 7
 
 func uriMode(raw string) string {
 	u, err := url.Parse(raw)
@@ -93,11 +96,43 @@ func (s *Store) ensureSchema(readOnly bool) error {
 			return err
 		}
 	}
-	if err := migrateBugHistory(tx); err != nil {
+	if version < 6 {
+		if err := migrateBugHistory(tx); err != nil {
+			return err
+		}
+	}
+	if err := migrateReproductionSteps(tx); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(verificationSchema); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion)); err != nil {
 		return err
 	}
 	return tx.Commit()
+}
+
+func migrateReproductionSteps(tx *sql.Tx) error {
+	if _, err := ensureColumn(tx, "issues", "reproduction_steps", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		return err
+	}
+	rows, err := tx.Query("SELECT repo, number, body FROM issues WHERE body != ''")
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var repo, body string
+		var number int
+		if err := rows.Scan(&repo, &number, &body); err != nil {
+			return err
+		}
+		if steps := model.ReproductionSteps(body); steps != "" {
+			if _, err := tx.Exec("UPDATE issues SET reproduction_steps=? WHERE repo=? AND number=?", steps, repo, number); err != nil {
+				return err
+			}
+		}
+	}
+	return rows.Err()
 }
