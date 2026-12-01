@@ -312,7 +312,6 @@ func (sy *Syncer) BuildPendingBundle(ctx context.Context, opts PendingBundleOpti
 	exportedAt := snapshot.ExportedAt
 	for i := range pending {
 		p := &pending[i]
-		p.ReproductionSteps = model.ReproductionSteps(p.Body)
 		if p.Clues == nil {
 			p.Clues = triage.ExtractClues(p.Title, p.Body, p.Labels, p.RecentComments, p.PRDetails)
 		}
@@ -378,7 +377,7 @@ func (sy *Syncer) BuildPendingBundle(ctx context.Context, opts PendingBundleOpti
 		"exported_at_utc": exportedAt,
 		"pending_count":   len(pending),
 		"retriage_count":  len(retriageList),
-		"instructions":    "Independently judge `pending_candidates` and `retriage_candidates` against `triage_rubric` for SQL realism/reachability, PR diff, difficulty, and severity; do not trust `decisions_template` pre-fills. Keep `expected_versions` and any pre-filled `expected_version` fields intact and matching so decisions stay bound to the reviewed snapshot. Resolve each flagged `retriage_candidates` item (`needs_retriage`) via ONE of `overrides` (omit `note` when unchanged; include `note` to update prose while clearing re-triage), `ack_retriage`, or `exclude_issues` (supplemental non-optimizer only; standalone `notes` updates prose without clearing `needs_retriage`). Canonical (`sig/planner` + `type/bug`) issues must NEVER be put in `exclude_issues`. Submit via `./bin/triage-hub triage --file <path>` or `--stdin` (`--dry-run`, `--skip-todo`).",
+		"instructions":    "Independently judge `pending_candidates` and `retriage_candidates` against `triage_rubric` for SQL realism/reachability, PR diff, difficulty, and severity; do not trust `decisions_template` pre-fills. Keep `expected_versions` and any pre-filled `expected_version` fields intact and matching so decisions stay bound to the reviewed snapshot. Leave reproduction_steps_conflict pending for human review via review-steps. Resolve classification reasons on each flagged `retriage_candidates` item (`needs_retriage`) via ONE of `overrides` (omit `note` when unchanged; include `note` to update prose while clearing re-triage), `ack_retriage`, or `exclude_issues` (supplemental non-optimizer only; standalone `notes` updates prose without clearing `needs_retriage`). Canonical (`sig/planner` + `type/bug`) issues must NEVER be put in `exclude_issues`. Submit via `./bin/triage-hub triage --file <path>` or `--stdin` (`--dry-run`, `--skip-todo`).",
 		"valid_enums": map[string]any{
 			"cat":       model.ValidCategories,
 			"severity":  model.ValidSeverities,

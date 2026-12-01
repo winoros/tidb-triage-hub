@@ -247,6 +247,7 @@ func TestDefaultRubricModes(t *testing.T) {
 		t.Fatalf("expected 0 few-shot examples in compact rubric, got %d", len(compact.FewShotExamples))
 	}
 	expectedRetriageKeys := []string{
+		model.RetriageReproductionSteps,
 		model.RetriageNewFixPR,
 		model.RetriageFixPRMergedOpen,
 		model.RetriageCustomerReported,

@@ -100,3 +100,76 @@ test('trend controls and canvas stay in place throughout a drag zoom and reset',
     assert.deepEqual(await layout(), before);
   }
 });
+
+test('field review submits the displayed version and exact multiline edit', async t => {
+  const pair = { stored: '\nmanual <old>', proposed: '' };
+  const stepsRecord = { ...dataset.records[0], version: { review: 8, notes: 2 },
+    retriage_reasons: ['reproduction_steps_conflict'],
+    retriage_details: [{ code: 'reproduction_steps_conflict', reproduction_steps: pair }] };
+  const page = await openReport(t, { ...dataset, records: [stepsRecord] }, 'lang=en');
+  await page.route('**/api/issues/10/reproduction-review', route =>
+    route.fulfill({ status: 409, contentType: 'application/json', body: '{"error":"version changed"}' }));
+  await page.locator('#pendingInboxBtn').click();
+  await page.locator('#inboxTabRetriageBtn').click();
+  const card = page.locator('[data-retriage-num="10"]');
+  assert.equal(await card.locator('.r-keep-btn').count(), 0);
+  assert.equal(await page.locator('#inboxKeepAllBtn').count(), 0);
+  assert.equal(await card.locator('pre').first().textContent(), pair.stored);
+  for (const action of ['keep', 'accept', 'edit']) {
+    const expected = { action, expected_version: stepsRecord.version };
+    if (action === 'edit') {
+      await card.locator('[data-steps-number] summary').click();
+      assert.equal(await card.locator('textarea').inputValue(), pair.stored);
+      expected.steps = '  reviewed\nSELECT 1;\n';
+      await card.locator('textarea').fill(expected.steps);
+      await page.evaluate(() => SiteI18n.setLocale('zh-CN', { persist: false, syncUrl: false }));
+      assert.equal(await card.locator('textarea').inputValue(), expected.steps);
+      const next = { ...stepsRecord, version: { review: 9, notes: 2 } };
+      await page.route('**/api/state', route => route.fulfill({ json: {
+        dataset: { ...dataset, records: [next] }, pending_candidates: [], snapshot_revision: 100,
+      } }));
+
+    }
+    const request = page.waitForRequest('**/api/issues/10/reproduction-review');
+    await card.locator('[data-steps-action="' + action + '"]').click();
+    assert.deepEqual((await request).postDataJSON(), expected);
+    if (action === 'edit') {
+      await card.locator('[data-steps-number] pre').waitFor();
+      assert.equal(await card.locator('[data-steps-number] pre').textContent(), expected.steps);
+      assert.equal(await card.locator('textarea').inputValue(), pair.stored);
+    }
+  }
+});
+
+test('drawer and inbox share the draft and save only the focused form', async t => {
+  const record = { ...dataset.records[0], subsystem: 'statistics', version: {review: 8, notes: 2},
+    retriage_reasons: ['customer_reported', 'reproduction_steps_conflict'],
+    retriage_details: [{code: 'customer_reported'}, {code: 'reproduction_steps_conflict',
+      reproduction_steps: {stored: 'manual', proposed: 'source'}}] };
+  const page = await openReport(t, { ...dataset, records: [record] }, 'lang=en');
+  const sent = [];
+  await page.route('**/api/issues/10/*', async route => {
+    sent.push([route.request().method(), new URL(route.request().url()).pathname, route.request().postDataJSON()]);
+    await route.fulfill({status: 400, json: {error: 'retain draft for next action'}});
+  });
+  await page.locator('#pendingInboxBtn').click();
+  await page.locator('#inboxTabRetriageBtn').click();
+  const card = page.locator('[data-retriage-num="10"]');
+  await card.locator('[data-steps-number] summary').click();
+  await card.locator('textarea').fill('inbox draft');
+  await card.locator('.r-cal-btn').click();
+  const editor = page.locator('#editRetriageBanner textarea');
+  assert.equal(await editor.inputValue(), 'inbox draft');
+  await editor.fill('drawer draft');
+  await Promise.all([page.waitForResponse('**/reproduction-review'), editor.press('Control+Enter')]);
+  await Promise.all([page.waitForResponse('**/10/triage'), page.locator('#edNoteEn').press('Control+Enter')]);
+  await page.keyboard.press('Escape');
+  assert.equal(await card.locator('textarea').inputValue(), 'drawer draft');
+  await Promise.all([page.waitForResponse('**/reproduction-review'), card.locator('[data-steps-action="edit"]').click()]);
+  assert.deepEqual(sent.map(([method, path]) => [method, path]), [
+    ['POST', '/api/issues/10/reproduction-review'], ['PATCH', '/api/issues/10/triage'],
+    ['POST', '/api/issues/10/reproduction-review'],
+  ]);
+  assert.equal(sent[0][2].steps, 'drawer draft');
+  assert.deepEqual(sent[2][2], sent[0][2]);
+});

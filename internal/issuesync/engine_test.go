@@ -545,3 +545,20 @@ func TestRound2TruncatedPRCommentsManualRestoreArchivedAndNotFound(t *testing.T)
 		t.Fatalf("expected pending #76004 relabeled to type/enhancement in DeletePendingNums, got %v", plan.DeletePendingNums)
 	}
 }
+
+func TestFullSyncIncludesQuietIssueWithManualSteps(t *testing.T) {
+	runner := &mockSearchRunner{handler: func(q, _ string) ([]byte, error) {
+		if strings.Contains(q, "is:pr") || strings.Contains(q, "is:issue") {
+			return []byte(`{"data":{"search":{"issueCount":0,"pageInfo":{"hasNextPage":false},"nodes":[]}}}`), nil
+		}
+		return []byte(`{"data":{"repository":{"i42":{"number":42,"title":"planner issue","state":"OPEN","body":"## Reproduce\nupdated steps","updatedAt":"2026-11-10T00:00:00Z","labels":{"nodes":[{"name":"sig/planner"},{"name":"type/bug"}]}}}}}`), nil
+	}}
+	state := SyncState{TrackedIssues: map[int]TrackedIssueState{42: {Number: 42, Title: "planner issue", Cat: "MEDIUM", UpdatedAt: "2026-11-10T00:00:00Z", Labels: []string{"sig/planner", "type/bug"}, HasManualSteps: true}}}
+	plan, err := NewEngine(runner).PlanSync(context.Background(), state, Options{Full: true, Now: time.Date(2026, 11, 13, 12, 0, 0, 0, time.UTC)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.UpdatedIssues) != 1 || !plan.UpdatedIssues[0].HasBody || plan.UpdatedIssues[0].HasComments || plan.UpdatedIssues[0].Body != "## Reproduce\nupdated steps" {
+		t.Fatalf("full sync omitted quiet reviewed body: %+v", plan.UpdatedIssues)
+	}
+}

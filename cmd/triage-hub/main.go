@@ -9,6 +9,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"strconv"
@@ -37,6 +38,7 @@ Usage:
   triage-hub sync-issues [flags]  Run incremental (or --full) issue + PR sync
   triage-hub pending [flags]      Export pending / re-triage / note-backfill bundle with Rubric & PR clues
   triage-hub triage [flags]       Validate & apply AI/human triage decisions (local SQLite or --remote)
+  triage-hub review-steps [flags] NUMBER     Apply a reviewed reproduction decision from JSON on stdin
   triage-hub record-verification [flags]     Save one observed TiDB verification from JSON on stdin
   triage-hub backup [flags]       Create an online SQLite backup snapshot (from --remote or local --db)
 
@@ -74,6 +76,8 @@ func dispatchCLI(args []string, stdin io.Reader, stdout, stderr io.Writer) error
 			return executePending(args[1:], stdout, stderr)
 		case "triage":
 			return executeTriage(args[1:], stdin, stdout, stderr)
+		case "review-steps":
+			return reviewSteps(args[1:], stdin)
 		case "record-verification":
 			return recordVerification(args[1:], stdin, stdout)
 		case "backup":
@@ -1004,4 +1008,42 @@ func recordVerification(args []string, stdin io.Reader, stdout io.Writer) error 
 	}
 	_, err = fmt.Fprintln(stdout, id)
 	return err
+}
+
+func reviewSteps(args []string, stdin io.Reader) error {
+	fs := flag.NewFlagSet("review-steps", flag.ContinueOnError)
+	path := fs.String("db", envOrDefault("TRIAGE_HUB_DB", "data/tidb_triage.db"), "SQLite database file path")
+	rem := bindRemoteFlags(fs)
+	if err := rem.parse(fs, args); err != nil {
+		return err
+	}
+	number, err := strconv.Atoi(fs.Arg(0))
+	if err != nil || number <= 0 || fs.NArg() != 1 {
+		return errors.New("review-steps expects one positive issue number")
+	}
+	var decision model.ReproductionDecision
+	dec := json.NewDecoder(stdin)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&decision); err != nil {
+		return err
+	}
+	if err := dec.Decode(new(any)); err != io.EOF {
+		return errors.New("expected exactly one review decision")
+	}
+	if rem.enabled() {
+		rc, err := newRemoteClient(*rem, 30*time.Second)
+		if err != nil {
+			return err
+		}
+		return rc.doJSON(context.Background(), http.MethodPost, fmt.Sprintf("/api/issues/%d/reproduction-review", number), url.Values{"include_state": {"false"}}, decision, nil)
+	}
+	if _, err := os.Stat(store.ResolveLocalDBPath(*path)); err != nil {
+		return err
+	}
+	st, err := store.Open(*path)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	return st.ResolveReproductionSteps(number, decision)
 }

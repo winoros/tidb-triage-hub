@@ -387,6 +387,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("PATCH /api/issues/{number}/triage", s.handlePatchIssueTriage)
 	s.mux.HandleFunc("DELETE /api/issues/{number}/triage", s.handleDeleteIssueTriage)
 	s.mux.HandleFunc("POST /api/issues/{number}/retriage/ack", s.handleAckIssueRetriage)
+	s.mux.HandleFunc("POST /api/issues/{number}/reproduction-review", s.handleReproductionReview)
 	s.mux.HandleFunc("POST /api/retriage/ack-batch", s.handleAckBatchRetriage)
 	s.mux.HandleFunc("POST /api/issues/{number}/exclude", s.handleExcludeIssue)
 	s.mux.HandleFunc("GET /api/excluded", s.handleGetExcluded)
@@ -1024,6 +1025,10 @@ func (s *Server) executeReviewCommand(w http.ResponseWriter, r *http.Request, cm
 		}
 		return
 	}
+	if cmd.SkipSnapshot {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	writeJSON(w, http.StatusOK, out)
 }
 
@@ -1054,6 +1059,19 @@ func (s *Server) handleDeleteIssueTriage(w http.ResponseWriter, r *http.Request)
 		guard.IfUnmodifiedSince = r.URL.Query().Get("if_unmodified_since")
 	}
 	s.executeReviewCommand(w, r, syncer.ReviewCommand{Action: syncer.ReviewReset, Number: num, Guard: guard})
+}
+
+func (s *Server) handleReproductionReview(w http.ResponseWriter, r *http.Request) {
+	num, ok := s.reviewMutationNumber(w, r)
+	if !ok {
+		return
+	}
+	var decision model.ReproductionDecision
+	if err := decodeOptionalJSON(r, &decision); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	s.executeReviewCommand(w, r, syncer.ReviewCommand{Action: syncer.ReviewReproduction, Number: num, SkipSnapshot: r.URL.Query().Get("include_state") == "false", Reproduction: decision})
 }
 
 func (s *Server) handleAckIssueRetriage(w http.ResponseWriter, r *http.Request) {

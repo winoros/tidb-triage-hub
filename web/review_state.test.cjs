@@ -643,8 +643,8 @@ test('inbox acknowledgement and restore require valid rendered review versions',
   let click;
   ctx.document.getElementById = () => ({ addEventListener: (_, fn) => { click = fn; } });
   vm.runInContext(html.slice(start, end + '\n    });'.length), ctx);
-  function card(num, version) {
-    return { getAttribute: name => name === 'data-review-version' ? version : name === 'data-review-watermark' ? 'legacy' : String(num) };
+  function card(num, version, hasClassification = true) {
+    return { querySelector: () => hasClassification, getAttribute: name => name === 'data-review-version' ? version : name === 'data-review-watermark' ? 'legacy' : String(num) };
   }
   function act(selector, current) {
     const button = { disabled: false };
@@ -665,7 +665,7 @@ test('inbox acknowledgement and restore require valid rendered review versions',
   const valid = card(42, '{"review":3,"notes":4}');
   act('.r-keep-btn', valid);
   act('.x-restore-btn', valid);
-  cards = [card(41, '{"review":1,"notes":2}'), valid];
+  cards = [card(41, '{"review":1,"notes":2}'), valid, card(43, '{"review":3,"notes":1}', false)];
   act('#inboxKeepAllBtn');
   assert.equal(calls.length, 3);
   assert.deepEqual(calls[0].body, { expected_version: { review: 3, notes: 4 } });

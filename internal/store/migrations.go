@@ -9,7 +9,7 @@ import (
 	"github.com/winoros/tidb-triage-hub/internal/model"
 )
 
-const schemaVersion = 7
+const schemaVersion = 8
 
 func uriMode(raw string) string {
 	u, err := url.Parse(raw)
@@ -101,11 +101,18 @@ func (s *Store) ensureSchema(readOnly bool) error {
 			return err
 		}
 	}
-	if err := migrateReproductionSteps(tx); err != nil {
-		return err
+	if version < 7 {
+		if err := migrateReproductionSteps(tx); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(verificationSchema); err != nil {
+			return err
+		}
 	}
-	if _, err := tx.Exec(verificationSchema); err != nil {
-		return err
+	if version < 8 {
+		if err := migrateReproductionReview(tx); err != nil {
+			return err
+		}
 	}
 	if _, err := tx.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion)); err != nil {
 		return err

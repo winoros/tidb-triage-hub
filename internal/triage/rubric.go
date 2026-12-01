@@ -11,14 +11,14 @@ type SubsystemGuide struct {
 }
 
 type FewShotExample struct {
-	Scenario         string              `json:"scenario"`
-	IssueRef         string              `json:"issue_ref"`
-	Action           string              `json:"action"` // "accept" or "exclude"
-	Cat              string              `json:"cat,omitempty"`
-	Severity         string              `json:"severity,omitempty"`
-	Subsystem        string              `json:"subsystem,omitempty"`
-	IsBorderlineKept bool                `json:"is_borderline_kept,omitempty"`
-	ExcludeReason    string              `json:"exclude_reason,omitempty"`
+	Scenario         string               `json:"scenario"`
+	IssueRef         string               `json:"issue_ref"`
+	Action           string               `json:"action"` // "accept" or "exclude"
+	Cat              string               `json:"cat,omitempty"`
+	Severity         string               `json:"severity,omitempty"`
+	Subsystem        string               `json:"subsystem,omitempty"`
+	IsBorderlineKept bool                 `json:"is_borderline_kept,omitempty"`
+	ExcludeReason    string               `json:"exclude_reason,omitempty"`
 	Note             *model.LocalizedNote `json:"note,omitempty"`
 }
 
@@ -49,12 +49,13 @@ func DefaultRubric(compact bool) Rubric {
 			"ai_judge_priority":   "Do not trust `suggested_triage` or `decisions_template` pre-fills (`default:logical_rewrite` and line-count difficulty are rough heuristics). Verify SQL realism, PR diff, and `severity_guide` independently.",
 		},
 		RetriageGuide: map[string]string{
-			"new_fix_pr":               "Inspect `pr_details[].non_test_files` (run `gh pr diff <pr> --repo <owner/repo>` using the Step 4 test/golden `--exclude` filters when `files_truncated` is true or scope is ambiguous): if it confirms current classification, add to `ack_retriage`; if `!is_canonical` and the PR proves a non-optimizer root cause, move to `exclude_issues`; otherwise update `overrides`.",
-			"fix_pr_merged_still_open": "Check comments/PRs for why the issue remains open: if waiting for cherry-pick/backport only, `ack_retriage`; if completely fixed on master and pending close, `overrides` to `FILTER_NON_OPT_OR_FIXED` (`severity: N/A`); if partial fix/regression, update `overrides`.",
-			"customer_reported":        "Re-evaluate `severity` (production customer impact often elevates wrong-result/plan-regression bugs to `MAJOR` or `CRITICAL`) and submit `overrides` or `ack_retriage`.",
-			"gh_severity_escalated":    "Verify against `severity_guide` independently; upgrade via `overrides` if warranted, or `ack_retriage` if current assessed severity is already accurate.",
-			"label_scope_changed":      "If `sig/planner` was removed and the issue is non-optimizer, it is no longer canonical-protected and can be moved to `exclude_issues`; if `duplicate`/`wontfix` or `type/enhancement` was added, update via `overrides`.",
-			"substantive_new_comments": "Read the new technical analysis: if `!is_canonical` and confirmed non-optimizer or unreachable fuzz, move to `exclude_issues`; if root cause, subsystem, or validity (`not a bug`) changed, submit `overrides`; if it confirms the existing diagnosis, `ack_retriage`.",
+			"reproduction_steps_conflict": "Compare the stored and proposed steps in retriage_details with the issue and comments. Present both values and your recommendation to a human. Leave the conflict pending until they confirm the decision. Submit the human decision with review-steps and the exported version (keep, accept, or edit). Classification acknowledgements leave this field pending.",
+			"new_fix_pr":                  "Inspect `pr_details[].non_test_files` (run `gh pr diff <pr> --repo <owner/repo>` using the Step 4 test/golden `--exclude` filters when `files_truncated` is true or scope is ambiguous): if it confirms current classification, add to `ack_retriage`; if `!is_canonical` and the PR proves a non-optimizer root cause, move to `exclude_issues`; otherwise update `overrides`.",
+			"fix_pr_merged_still_open":    "Check comments/PRs for why the issue remains open: if waiting for cherry-pick/backport only, `ack_retriage`; if completely fixed on master and pending close, `overrides` to `FILTER_NON_OPT_OR_FIXED` (`severity: N/A`); if partial fix/regression, update `overrides`.",
+			"customer_reported":           "Re-evaluate `severity` (production customer impact often elevates wrong-result/plan-regression bugs to `MAJOR` or `CRITICAL`) and submit `overrides` or `ack_retriage`.",
+			"gh_severity_escalated":       "Verify against `severity_guide` independently; upgrade via `overrides` if warranted, or `ack_retriage` if current assessed severity is already accurate.",
+			"label_scope_changed":         "If `sig/planner` was removed and the issue is non-optimizer, it is no longer canonical-protected and can be moved to `exclude_issues`; if `duplicate`/`wontfix` or `type/enhancement` was added, update via `overrides`.",
+			"substantive_new_comments":    "Read the new technical analysis: if `!is_canonical` and confirmed non-optimizer or unreachable fuzz, move to `exclude_issues`; if root cause, subsystem, or validity (`not a bug`) changed, submit `overrides`; if it confirms the existing diagnosis, `ack_retriage`.",
 		},
 		Subsystems: []SubsystemGuide{
 			{

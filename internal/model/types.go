@@ -107,16 +107,30 @@ const (
 	RetriageNewFixPR            = "new_fix_pr"
 	RetriageFixPRMergedOpen     = "fix_pr_merged_still_open"
 	RetriageCustomerReported    = "customer_reported"
+	RetriageReproductionSteps   = "reproduction_steps_conflict"
 	RetriageGHSeverityEscalated = "gh_severity_escalated"
 	RetriageLabelScopeChanged   = "label_scope_changed"
 	RetriageSubstantiveComments = "substantive_new_comments"
 )
 
+// ReproductionDecision applies only to the field conflict in the reviewed snapshot.
+type ReproductionDecision struct {
+	ExpectedVersion *ReviewVersion `json:"expected_version"`
+	Action          string         `json:"action"`
+	Steps           *string        `json:"steps,omitempty"`
+}
+
+type ReproductionStepsConflict struct {
+	Stored   string `json:"stored"`
+	Proposed string `json:"proposed"`
+}
+
 type RetriageTrigger struct {
-	Code      string `json:"code"`
-	Summary   string `json:"summary"`
-	Actor     string `json:"actor,omitempty"`
-	CreatedAt string `json:"created_at,omitempty"`
+	ReproductionSteps *ReproductionStepsConflict `json:"reproduction_steps,omitempty"`
+	Code              string                     `json:"code"`
+	Summary           string                     `json:"summary"`
+	Actor             string                     `json:"actor,omitempty"`
+	CreatedAt         string                     `json:"created_at,omitempty"`
 }
 
 type LocalizedNote struct {
@@ -399,26 +413,31 @@ type SuggestedTriage struct {
 }
 
 type PendingCandidate struct {
-	ReproductionSteps string            `json:"reproduction_steps,omitempty"`
-	Version           *ReviewVersion    `json:"version,omitempty"`
-	Revision          int               `json:"-"`
-	SyncWatermark     string            `json:"sync_watermark,omitempty"`
-	Number            int               `json:"number"`
-	URL               string            `json:"url"`
-	Title             string            `json:"title"`
-	Author            string            `json:"author"`
-	Assignees         []string          `json:"assignees,omitempty"`
-	CreatedAt         string            `json:"created_at"`
-	UpdatedAt         string            `json:"updated_at"`
-	Labels            []string          `json:"labels"`
-	MatchedScopes     []string          `json:"matched_scopes"`
-	PRs               []LinkedPRRef     `json:"prs"`
-	PRDetails         []PendingPRDetail `json:"pr_details,omitempty"`
-	Clues             *PendingClues     `json:"clues,omitempty"`
-	SuggestedTriage   *SuggestedTriage  `json:"suggested_triage,omitempty"`
-	Body              string            `json:"body"`
-	RecentComments    []PendingComment  `json:"recent_comments"`
+	ManualReproductionSteps bool              `json:"manual_reproduction_steps,omitempty"`
+	BodyFetched             bool              `json:"body_fetched,omitempty"`
+	ReproductionSteps       string            `json:"reproduction_steps,omitempty"`
+	Version                 *ReviewVersion    `json:"version,omitempty"`
+	Revision                int               `json:"-"`
+	SyncWatermark           string            `json:"sync_watermark,omitempty"`
+	Number                  int               `json:"number"`
+	URL                     string            `json:"url"`
+	Title                   string            `json:"title"`
+	Author                  string            `json:"author"`
+	Assignees               []string          `json:"assignees,omitempty"`
+	CreatedAt               string            `json:"created_at"`
+	UpdatedAt               string            `json:"updated_at"`
+	Labels                  []string          `json:"labels"`
+	MatchedScopes           []string          `json:"matched_scopes"`
+	PRs                     []LinkedPRRef     `json:"prs"`
+	PRDetails               []PendingPRDetail `json:"pr_details,omitempty"`
+	Clues                   *PendingClues     `json:"clues,omitempty"`
+	SuggestedTriage         *SuggestedTriage  `json:"suggested_triage,omitempty"`
+	Body                    string            `json:"body"`
+	RecentComments          []PendingComment  `json:"recent_comments"`
 }
+
+// HasBody also recognizes nonempty bodies in payloads saved before BodyFetched.
+func (p PendingCandidate) HasBody() bool { return p.BodyFetched || p.Body != "" }
 
 type RetriageCandidate struct {
 	UpdatedAt         string            `json:"updated_at"`

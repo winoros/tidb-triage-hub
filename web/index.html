@@ -1682,6 +1682,7 @@
   var excludedLoadError = "";
   var excludedQuery = "";
   var pendingDrafts = {};
+  var stepsDrafts = {};
 
   function formatRetriageReason(code) {
     var key = "report.rw.retriageReasons." + code;
@@ -3166,6 +3167,71 @@
     }
   }
 
+  function hasClassificationReview(rec) {
+    return (rec.retriage_reasons || []).some(function(reason) { return reason !== "reproduction_steps_conflict"; });
+  }
+
+  function renderRetriageDetail(d, rec) {
+    var text = '<li><b>' + esc(formatRetriageReason(d.code)) + '</b>';
+    if (d.summary) text += ' — ' + fmtInlineCode(d.summary);
+    if (d.reproduction_steps) {
+      ["stored", "proposed"].forEach(function(key) {
+        text += '<div>' + esc(t("report.rw." + key + "Steps")) + '</div><pre>\n' +
+          esc(d.reproduction_steps[key] || t("report.rw.emptySteps")) + '</pre>';
+      });
+      if (CAN_TRIAGE && DATA_HAS_WORKBENCH && validReviewVersion(rec.version)) {
+        var draft = stepsDrafts[rec.number];
+        var stale = draft && draft.review !== rec.version.review;
+        var value = draft && !stale ? draft.text : d.reproduction_steps.stored;
+        text += '<div data-steps-number="' + rec.number + '" data-review-version="' + esc(JSON.stringify(rec.version)) + '">' +
+          '<button type="button" class="btn" data-steps-action="keep">' + esc(t("report.rw.keepSteps")) + '</button> ' +
+          '<button type="button" class="btn" data-steps-action="accept">' + esc(t("report.rw.acceptSteps")) + '</button>' +
+          (stale ? '<details open><summary>' + esc(t("report.rw.previousStepsDraft")) + '</summary><pre>\n' +
+            esc(draft.text) + '</pre></details>' : '') +
+          '<details' + (draft ? ' open' : '') + '><summary>' + esc(t("report.rw.editSteps")) + '</summary><textarea rows="6" aria-label="' +
+          esc(t("report.rw.editSteps")) + '">\n' + esc(value) + '</textarea>' +
+          '<button type="button" class="btn" data-steps-action="edit">' + esc(t("report.rw.saveSteps")) + '</button></details></div>';
+      }
+    }
+    return text + '</li>';
+  }
+
+  function rememberStepsDraft(event) {
+    var panel = event.target.closest("[data-steps-number]");
+    if (!panel || event.target.tagName !== "TEXTAREA") return;
+    var version = cardReviewVersion(panel);
+    if (!version) return;
+    var number = panel.getAttribute("data-steps-number");
+    stepsDrafts[number] = {review: version.review, text: event.target.value};
+    document.querySelectorAll('[data-steps-number="' + number + '"]').forEach(function(other) {
+      var binding = cardReviewVersion(other);
+      if (other !== panel && binding && binding.review === version.review) other.querySelector("textarea").value = event.target.value;
+    });
+  }
+
+  function submitStepsDecision(event) {
+    var button = event.target.closest("[data-steps-action]");
+    if (!button || !CAN_TRIAGE || !DATA_HAS_WORKBENCH) return;
+    var panel = button.closest("[data-steps-number]");
+    var version = cardReviewVersion(panel);
+    if (!version) return;
+    var number = Number(panel.getAttribute("data-steps-number"));
+    var action = button.getAttribute("data-steps-action");
+    var decision = { action: action, expected_version: version };
+    if (action === "edit") decision.steps = panel.querySelector("textarea").value;
+    var epoch = sessionEpoch;
+    button.disabled = true;
+    apiFetch("./api/issues/" + number + "/reproduction-review", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(decision)
+    }).then(function(resp) {
+      if (epoch !== sessionEpoch || !CAN_TRIAGE) return;
+      delete stepsDrafts[number];
+      if (applyWorkbenchSnapshot(resp) && !document.getElementById("inboxDrawer").hidden) renderInboxDrawer();
+    }).catch(function(err) {
+      if (epoch === sessionEpoch) showToast(err.message, "error");
+    }).finally(function() { button.disabled = false; });
+  }
+
   function renderDrawerRetriageBanner(rec) {
     var rBanner = document.getElementById("editRetriageBanner");
     if (!rBanner) return;
@@ -3173,11 +3239,8 @@
       var details = (rec.retriage_details && rec.retriage_details.length)
         ? rec.retriage_details
         : (rec.retriage_reasons || []).map(function(c) { return { code: c, summary: "" }; });
-      var detLi = details.map(function(d) {
-        var lbl = formatRetriageReason(d.code);
-        return '<li><b>' + esc(lbl) + '</b>' + (d.summary ? (' — ' + fmtInlineCode(d.summary)) : '') + '</li>';
-      }).join("");
-      var keepBtn = canSubmitEditDraft()
+      var detLi = details.map(function(d) { return renderRetriageDetail(d, rec); }).join("");
+      var keepBtn = canSubmitEditDraft() && hasClassificationReview(rec)
         ? '<button type="button" class="btn btn-amber" id="drawerAckRetriageBtn">' + ICONS.check + '<span>' + esc(t("report.rw.drawer.keepCurrentBtn")) + '</span></button>'
         : '';
       rBanner.innerHTML =
@@ -3341,6 +3404,7 @@
   }
 
   function clearSessionDrafts() {
+    stepsDrafts = {};
     pendingDrafts = {};
     frozenEditDraft = null;
     closeEditDrawer();
@@ -3706,6 +3770,17 @@
         });
     });
 
+    document.getElementById("editRetriageBanner").addEventListener("keydown", function(event) {
+      var panel = event.target.closest("[data-steps-number]");
+      if (!panel || !(event.metaKey || event.ctrlKey) || event.key !== "Enter") return;
+      event.stopPropagation();
+      event.preventDefault();
+      if (event.target.tagName === "TEXTAREA") panel.querySelector('[data-steps-action="edit"]').click();
+    });
+    document.getElementById("editRetriageBanner").addEventListener("input", rememberStepsDraft);
+    document.getElementById("inboxBody").addEventListener("input", rememberStepsDraft);
+    document.getElementById("editRetriageBanner").addEventListener("click", submitStepsDecision);
+    document.getElementById("inboxBody").addEventListener("click", submitStepsDecision);
     document.getElementById("editRetriageBanner").addEventListener("click", function(e) {
       var ackBtn = e.target.closest("#drawerAckRetriageBtn");
       if (!ackBtn || !canSubmitEditDraft()) return;
@@ -3858,9 +3933,10 @@
           body.innerHTML = '<div class="empty-state"><h3>' + esc(t("report.rw.inbox.retriageEmptyTitle")) + '</h3><p>' + esc(t("report.rw.inbox.retriageEmpty")) + '</p></div>';
           return;
         }
+        var classificationCount = RETRIAGE_LIST.filter(hasClassificationReview).length;
         var hdrHtml = '<div class="inbox-toolbar">' +
           '<span style="font-size:12px;color:var(--muted);">' + esc(t("report.filters.scope.retriage", { count: RETRIAGE_LIST.length })) + '</span>' +
-          '<button type="button" class="btn btn-amber" id="inboxKeepAllBtn">' + ICONS.check + '<span>' + esc(t("report.rw.inbox.keepAllBtn", { count: RETRIAGE_LIST.length })) + '</span></button>' +
+          (classificationCount ? '<button type="button" class="btn btn-amber" id="inboxKeepAllBtn">' + ICONS.check + '<span>' + esc(t("report.rw.inbox.keepAllBtn", { count: classificationCount })) + '</span></button>' : '') +
         '</div>';
         var cardsHtml = RETRIAGE_LIST.map(function(rec) {
           var issUrl = "https://github.com/pingcap/tidb/issues/" + rec.number;
@@ -3872,9 +3948,7 @@
           var details = (rec.retriage_details && rec.retriage_details.length)
             ? rec.retriage_details
             : (rec.retriage_reasons || []).map(function(c) { return { code: c, summary: "" }; });
-          var detLi = details.map(function(d) {
-            return '<li><b>' + esc(formatRetriageReason(d.code)) + '</b>' + (d.summary ? (' — ' + fmtInlineCode(d.summary)) : '') + '</li>';
-          }).join("");
+          var detLi = details.map(function(d) { return renderRetriageDetail(d, rec); }).join("");
           var noteStr = getNoteText(rec, loc);
           var prsHtml = rec.prs && rec.prs.length ? '<div class="pr-row" style="margin-top:2px;">' + rec.prs.map(formatPrChip).join("") + '</div>' : '';
 
@@ -3886,7 +3960,7 @@
             prsHtml +
             '<div class="ctrl-row" style="justify-content:flex-end;margin-top:2px;">' +
               '<button type="button" class="btn r-cal-btn">' + ICONS.edit + '<span>' + esc(t("report.rw.inbox.recalibrateBtn")) + '</span></button>' +
-              '<button type="button" class="btn btn-primary r-keep-btn">' + ICONS.check + '<span>' + esc(t("report.rw.inbox.keepCurrentBtn")) + '</span></button>' +
+              (hasClassificationReview(rec) ? '<button type="button" class="btn btn-primary r-keep-btn">' + ICONS.check + '<span>' + esc(t("report.rw.inbox.keepCurrentBtn")) + '</span></button>' : '') +
             '</div>' +
           '</div>';
         }).join("");
@@ -3975,6 +4049,7 @@
             (pc.labels || []).map(function(l) { return '<span class="tag-mini">' + esc(l) + '</span>'; }).join("") +
           '</div>' +
           sugHtml +
+          (pc.manual_reproduction_steps ? '<details><summary>' + esc(t("report.rw.storedSteps")) + '</summary><pre>\n' + esc(pc.reproduction_steps || t("report.rw.emptySteps")) + '</pre></details>' : '') +
           (stale ? '<div class="sug-banner">' + esc(t("report.rw.inbox.staleDraft")) + ' <button type="button" class="btn p-review-btn">' + esc(t("report.rw.inbox.reviewLatest")) + '</button></div>' : '') +
           '<details><summary class="p-body-summary" style="cursor:pointer;font-size:12px;font-weight:600;color:var(--accent)">' + esc(t("report.rw.inbox.bodySummary", { comments: (pc.recent_comments || []).length })) + '</summary>' +
             '<div class="pend-pre">' + esc(fullPreview) + '</div>' +
@@ -4041,7 +4116,7 @@
       var reqEpoch = sessionEpoch;
       if (e.target.closest("#inboxKeepAllBtn")) {
         var keepAllBtn = e.target.closest("#inboxKeepAllBtn");
-        var renderedCards = Array.from(document.querySelectorAll("#inboxBody [data-retriage-num]"));
+        var renderedCards = Array.from(document.querySelectorAll("#inboxBody [data-retriage-num]")).filter(function(card) { return card.querySelector(".r-keep-btn"); });
         var nums = renderedCards.map(function(c) { return parseInt(c.getAttribute("data-retriage-num"), 10); });
         if (!nums.length) return;
         var versions = {};

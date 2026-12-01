@@ -11,13 +11,14 @@ import (
 type ReviewAction string
 
 const (
-	ReviewOverride ReviewAction = "override"
-	ReviewReset    ReviewAction = "reset"
-	ReviewResolve  ReviewAction = "resolve_pending"
-	ReviewAck      ReviewAction = "ack"
-	ReviewAckBatch ReviewAction = "ack_batch"
-	ReviewExclude  ReviewAction = "exclude"
-	ReviewRestore  ReviewAction = "restore"
+	ReviewReproduction ReviewAction = "resolve_reproduction"
+	ReviewOverride     ReviewAction = "override"
+	ReviewReset        ReviewAction = "reset"
+	ReviewResolve      ReviewAction = "resolve_pending"
+	ReviewAck          ReviewAction = "ack"
+	ReviewAckBatch     ReviewAction = "ack_batch"
+	ReviewExclude      ReviewAction = "exclude"
+	ReviewRestore      ReviewAction = "restore"
 )
 
 // ReviewCommand is a single interactive intent. HTTP adapters only decode this
@@ -30,6 +31,8 @@ type ReviewCommand struct {
 	Actor            string
 	Guard            model.ReviewPrecondition
 	Patch            model.TriagePatchRequest
+	SkipSnapshot     bool
+	Reproduction     model.ReproductionDecision
 	Pending          model.PendingResolveRequest
 	Reason           string
 	Numbers          []int
@@ -54,6 +57,8 @@ func (sy *Syncer) ExecuteReviewCommand(ctx context.Context, cmd ReviewCommand) (
 	}
 	var err error
 	switch cmd.Action {
+	case ReviewReproduction:
+		err = sy.store.ResolveReproductionSteps(cmd.Number, cmd.Reproduction)
 	case ReviewOverride:
 		err = sy.store.ApplyIssueOverride(cmd.Number, cmd.Patch)
 	case ReviewReset:
@@ -76,6 +81,9 @@ func (sy *Syncer) ExecuteReviewCommand(ctx context.Context, cmd ReviewCommand) (
 	}
 	if err != nil {
 		return out, err
+	}
+	if cmd.SkipSnapshot {
+		return out, nil
 	}
 	out.WorkbenchSnapshot, err = sy.store.LoadWorkbenchSnapshot()
 	if err != nil {

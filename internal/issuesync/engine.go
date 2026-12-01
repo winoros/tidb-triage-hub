@@ -33,16 +33,17 @@ type TrackedPRLink struct {
 }
 
 type TrackedIssueState struct {
-	MissingBody bool
-	Number      int
-	Title       string
-	UpdatedAt   string
-	Labels      []string
-	Cat         string
-	Severity    string
-	IsCanonical bool
-	ForceKeep   bool
-	PRs         []TrackedPRLink
+	MissingBody    bool
+	HasManualSteps bool
+	Number         int
+	Title          string
+	UpdatedAt      string
+	Labels         []string
+	Cat            string
+	Severity       string
+	IsCanonical    bool
+	ForceKeep      bool
+	PRs            []TrackedPRLink
 }
 
 type ArchivedIssueState struct {
@@ -536,6 +537,7 @@ func (it gqlFullIssueNode) toPendingCandidate(
 		MatchedScopes:  scopes,
 		PRs:            prs,
 		Body:           it.Body,
+		BodyFetched:    true,
 		RecentComments: cmts,
 	}
 }
@@ -1349,7 +1351,7 @@ func (e *Engine) PlanSync(ctx context.Context, state SyncState, opts Options) (S
 		if prChanged {
 			prChangedNums = append(prChangedNums, num)
 		}
-		if metaChanged || prChanged || upd.HasComments || (prev.MissingBody && upd.Body != "") {
+		if metaChanged || prChanged || upd.HasComments || (useFull && prev.HasManualSteps) || (prev.MissingBody && upd.HasBody) {
 			updatedIssues = append(updatedIssues, upd)
 		}
 	}

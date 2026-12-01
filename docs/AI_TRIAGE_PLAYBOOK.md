@@ -92,7 +92,9 @@ Each tracked issue stores an acknowledged baseline in `issue_triage_state`. Re-t
 | `label_scope_changed` | `-sig/planner`; `+type/{enhancement,feature-request,question}` on a retained real bug; `+status/duplicate`, `+duplicate`, `+wontfix`, `+invalid`, or `+flaky-test`; or `+sig/<non-planner>` when `sig/planner` is absent |
 | `substantive_new_comments` | Post-watermark human comment within the latest 15 comments (stripping bots, HTML comments, code blocks, quotes, and Prow slash commands) hits a root-cause / not-a-bug / duplicate / already-fixed / cannot-reproduce / regression pivot or ≥50 chars of non-author technical analysis |
 
-Flagged issues are resolved through one of three actions:
+The review inbox also shows `reproduction_steps_conflict` when a GitHub extraction differs from manually edited steps. Compare both texts with the report and comments, then ask a human to choose. Submit the field decision in the workbench or with `review-steps NUMBER` and the exported review version. Keeping, accepting, or editing the steps leaves classification reasons pending.
+
+Classification reasons support three actions.
 
 - **Keep Current**: Acknowledge without changing classification (Web **Keep Current**, `POST /api/issues/{number}/retriage/ack`, or CLI `triage --ack-retriage <nums>` / `"ack_retriage"`), such as when a bug stays open only for `release-*` cherry-picks.
 - **Recalibrate**: Update category, severity, subsystem, or note via the Web Calibration Drawer or CLI `"overrides"` (for example, setting `FILTER_NON_OPT_OR_FIXED` once a bug's fix PR merges on `master` and only issue closure remains).

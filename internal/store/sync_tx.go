@@ -64,7 +64,7 @@ WHERE issue_repo = ?`, DefaultRepo)
 	tracked := make(map[int]issuesync.TrackedIssueState)
 	iRows, err := s.db.Query(`
 SELECT
-  i.number, i.title, i.updated_at, i.labels_json, i.is_canonical, i.body = '',
+  i.number, i.title, i.updated_at, i.labels_json, i.is_canonical, i.steps_sync_revision = 0, EXISTS (SELECT 1 FROM reproduction_overrides ro WHERE ro.repo=i.repo AND ro.number=i.number),
   COALESCE(NULLIF(o.cat, ''), i.auto_cat),
   COALESCE(NULLIF(o.severity, ''), i.auto_severity),
   CASE
@@ -83,7 +83,7 @@ WHERE i.repo = ?`, DefaultRepo)
 			lbsJSON   string
 			isCan, fk int
 		)
-		if err := iRows.Scan(&tr.Number, &tr.Title, &tr.UpdatedAt, &lbsJSON, &isCan, &tr.MissingBody, &tr.Cat, &tr.Severity, &fk); err != nil {
+		if err := iRows.Scan(&tr.Number, &tr.Title, &tr.UpdatedAt, &lbsJSON, &isCan, &tr.MissingBody, &tr.HasManualSteps, &tr.Cat, &tr.Severity, &fk); err != nil {
 			_ = iRows.Close()
 			return issuesync.SyncState{}, err
 		}
@@ -387,7 +387,7 @@ func liveUpdateFromPendingCandidate(pc model.PendingCandidate) issuesync.LiveIss
 		IsCustomer:     isCust,
 		GHSeverity:     ghSev,
 		TimelinePRs:    tlPRs,
-		HasBody:        pc.Body != "",
+		HasBody:        pc.HasBody(),
 		Body:           pc.Body,
 		HasComments:    pc.RecentComments != nil,
 		RecentComments: pc.RecentComments,
@@ -474,7 +474,7 @@ func pendingCoreStateEqual(cur, next model.PendingCandidate) bool {
 	if cur.Title != next.Title || cur.Author != next.Author || cur.UpdatedAt != next.UpdatedAt {
 		return false
 	}
-	if cur.Body != next.Body {
+	if cur.Body != next.Body || cur.HasBody() != next.HasBody() {
 		return false
 	}
 	if !stringSlicesEqual(cur.Assignees, next.Assignees) ||
@@ -764,16 +764,21 @@ FROM archived_issues WHERE repo = ? AND number = ?`, DefaultRepo, upd.Number).Sc
 		if upd.HasBody {
 			bodyVal = upd.Body
 		}
+		steps, err := reconcileReproductionSteps(tx, upd.Number, bodyVal, upd.HasBody)
+		if err != nil {
+			return issuesync.SyncAppliedOutcome{}, err
+		}
 		if _, err := tx.Exec(`
 INSERT INTO issues(
-  repo, number, title, body, reproduction_steps, author, assignees_json, created, created_at, updated_at,
+  repo, number, title, body, reproduction_steps, steps_sync_revision, author, assignees_json, created, created_at, updated_at,
   labels_json, is_canonical, is_customer, gh_severity,
   auto_cat, auto_severity, auto_subsystem, auto_is_borderline, auto_force_keep, auto_note_zh, auto_note_en
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(repo, number) DO UPDATE SET
   title=excluded.title,
-  reproduction_steps=CASE WHEN ? = 1 THEN excluded.reproduction_steps ELSE issues.reproduction_steps END,
-  body=CASE WHEN ? = 1 THEN excluded.body ELSE issues.body END,
+  steps_sync_revision=issues.steps_sync_revision+excluded.steps_sync_revision,
+  reproduction_steps=CASE WHEN excluded.steps_sync_revision > 0 THEN excluded.reproduction_steps ELSE issues.reproduction_steps END,
+  body=CASE WHEN excluded.steps_sync_revision > 0 THEN excluded.body ELSE issues.body END,
   author=excluded.author,
   assignees_json=excluded.assignees_json,
   updated_at=excluded.updated_at,
@@ -781,10 +786,9 @@ ON CONFLICT(repo, number) DO UPDATE SET
   is_canonical=excluded.is_canonical,
   is_customer=excluded.is_customer,
   gh_severity=excluded.gh_severity`,
-			DefaultRepo, upd.Number, upd.Title, bodyVal, model.ReproductionSteps(bodyVal), upd.Author, string(asgJSON), upd.Created, upd.CreatedAt, upd.UpdatedAt,
+			DefaultRepo, upd.Number, upd.Title, bodyVal, steps, boolToInt(upd.HasBody), upd.Author, string(asgJSON), upd.Created, upd.CreatedAt, upd.UpdatedAt,
 			string(lbsJSON), boolToInt(upd.IsCanonical), boolToInt(upd.IsCustomer), upd.GHSeverity,
 			cat, sev, sub, bdr, fk, nZh, nEn,
-			boolToInt(upd.HasBody), boolToInt(upd.HasBody),
 		); err != nil {
 			return issuesync.SyncAppliedOutcome{}, err
 		}
@@ -842,12 +846,20 @@ ON CONFLICT(repo, number) DO UPDATE SET
 		}
 		isOlderIssueSnapshot := upd.UpdatedAt != "" && curIssueUpd != "" && model.CompareRFC3339(upd.UpdatedAt, curIssueUpd) < 0
 		if !isOlderIssueSnapshot {
+			var steps string
+			if upd.HasBody {
+				steps, err = reconcileReproductionSteps(tx, upd.Number, upd.Body, true)
+				if err != nil {
+					return err
+				}
+			}
 			asgJSON, _ := json.Marshal(nonNilSlice(upd.Assignees))
 			lbsJSON, _ := json.Marshal(nonNilSlice(upd.Labels))
 			if _, err := tx.Exec(`
 UPDATE issues
 SET
   title = ?,
+  steps_sync_revision = steps_sync_revision+?,
   reproduction_steps = CASE WHEN ? = 1 THEN ? ELSE reproduction_steps END,
   body = CASE WHEN ? = 1 THEN ? ELSE body END,
   author = ?,
@@ -858,7 +870,7 @@ SET
   is_customer = ?,
   gh_severity = ?
 WHERE repo = ? AND number = ?`,
-				upd.Title, boolToInt(upd.HasBody), model.ReproductionSteps(upd.Body), boolToInt(upd.HasBody), upd.Body, upd.Author, string(asgJSON),
+				upd.Title, boolToInt(upd.HasBody), boolToInt(upd.HasBody), steps, boolToInt(upd.HasBody), upd.Body, upd.Author, string(asgJSON),
 				upd.UpdatedAt, upd.UpdatedAt, string(lbsJSON),
 				boolToInt(upd.IsCanonical), boolToInt(upd.IsCustomer), upd.GHSeverity,
 				DefaultRepo, upd.Number,
@@ -2006,7 +2018,7 @@ func listRetriageCandidatesFrom(q sqlExecQuerier, onlyFlagged bool, specificNums
 				_ = bRows.Close()
 				return nil, err
 			}
-			if matchedSet[n] && body != "" {
+			if matchedSet[n] {
 				stepsByNum[n] = steps
 				bodyByNum[n] = body
 			}

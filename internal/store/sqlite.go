@@ -1003,10 +1003,10 @@ ON CONFLICT(repo, number) DO UPDATE SET archived_at=excluded.archived_at`,
 	// Upsert issues WITHOUT clobbering auto_* on already-existing rows!
 	insIssue, err := tx.Prepare(`
 INSERT INTO issues(
-  repo, number, title, author, assignees_json, created, created_at, updated_at,
+  repo, number, reproduction_steps, title, author, assignees_json, created, created_at, updated_at,
   labels_json, is_canonical, is_customer, gh_severity,
   auto_cat, auto_severity, auto_subsystem, auto_is_borderline, auto_force_keep, auto_note_zh, auto_note_en
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+) VALUES (?, ?, COALESCE((SELECT manual FROM reproduction_overrides WHERE repo=? AND number=?), ''), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(repo, number) DO UPDATE SET
   title=excluded.title,
   author=excluded.author,
@@ -1045,7 +1045,7 @@ ON CONFLICT(issue_repo, issue_num, pr_repo, pr_num) DO UPDATE SET
 			nEn = r.Note.En
 		}
 		if _, err := insIssue.Exec(
-			DefaultRepo, r.Number, r.Title, r.Author, string(asg), r.Created, r.CreatedAt, r.UpdatedAt,
+			DefaultRepo, r.Number, DefaultRepo, r.Number, r.Title, r.Author, string(asg), r.Created, r.CreatedAt, r.UpdatedAt,
 			string(lbs), boolToInt(r.IsCanonical), boolToInt(r.IsCustomer), r.GHSeverity,
 			r.Cat, r.Severity, r.Subsystem, boolToInt(r.IsBorderlineKept), boolToInt(r.ForceKeep), "", "",
 		); err != nil {
@@ -1888,7 +1888,7 @@ func (s *Store) ListRetriageNumbers() ([]int, error) {
 	rows, err := s.db.Query(`
 SELECT i.number
 FROM issues i
-JOIN issue_triage_state ts ON i.repo = ts.repo AND i.number = ts.number
+JOIN effective_issue_review ts ON i.repo = ts.repo AND i.number = ts.number
 WHERE i.repo = ? AND ts.needs_retriage = 1
 ORDER BY i.number DESC`, DefaultRepo)
 	if err != nil {
@@ -1920,8 +1920,9 @@ func (s *Store) ListPendingCandidates() ([]model.PendingCandidate, error) {
 }
 
 func listPendingCandidatesFrom(q sqlExecQuerier) ([]model.PendingCandidate, error) {
-	rows, err := q.Query(`SELECT p.payload_json, p.updated_at, p.revision, v.review_version, v.note_version
+	rows, err := q.Query(`SELECT p.payload_json, p.updated_at, p.revision, v.review_version, v.note_version, ro.manual
 FROM pending_candidates p JOIN issue_versions v ON p.repo = v.repo AND p.number = v.number
+LEFT JOIN reproduction_overrides ro ON p.repo=ro.repo AND p.number=ro.number
 WHERE p.repo = ? ORDER BY p.number DESC`, DefaultRepo)
 	if err != nil {
 		return nil, err
@@ -1933,7 +1934,8 @@ WHERE p.repo = ? ORDER BY p.number DESC`, DefaultRepo)
 		var raw, updAt string
 		var rev int
 		var version model.ReviewVersion
-		if err := rows.Scan(&raw, &updAt, &rev, &version.Review, &version.Notes); err != nil {
+		var manual sql.NullString
+		if err := rows.Scan(&raw, &updAt, &rev, &version.Review, &version.Notes, &manual); err != nil {
 			return nil, err
 		}
 		var pc model.PendingCandidate
@@ -1943,6 +1945,11 @@ WHERE p.repo = ? ORDER BY p.number DESC`, DefaultRepo)
 		pc.Version = &version
 		pc.Revision = rev
 		pc.SyncWatermark = updAt
+		pc.ReproductionSteps = model.ReproductionSteps(pc.Body)
+		pc.ManualReproductionSteps = manual.Valid
+		if manual.Valid {
+			pc.ReproductionSteps = manual.String
+		}
 		out = append(out, pc)
 	}
 	if err := rows.Err(); err != nil {
@@ -2070,16 +2077,22 @@ func (s *Store) resolvePendingCandidateInTx(tx *sql.Tx, number int, req model.Pe
 		created = created[:10]
 	}
 
+	hasBody := pc.HasBody()
+	steps, err := reconcileReproductionSteps(tx, pc.Number, pc.Body, hasBody)
+	if err != nil {
+		return err
+	}
 	if _, err := tx.Exec(`
 INSERT INTO issues(
-  repo, number, title, body, reproduction_steps, author, assignees_json, created, created_at, updated_at,
+  repo, number, title, body, reproduction_steps, steps_sync_revision, author, assignees_json, created, created_at, updated_at,
   labels_json, is_canonical, is_customer, gh_severity,
   auto_cat, auto_severity, auto_subsystem, auto_is_borderline, auto_force_keep, auto_note_zh, auto_note_en
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(repo, number) DO UPDATE SET
   title=excluded.title,
-  reproduction_steps=CASE WHEN excluded.body != '' THEN excluded.reproduction_steps ELSE issues.reproduction_steps END,
-  body=CASE WHEN excluded.body != '' THEN excluded.body ELSE issues.body END,
+  steps_sync_revision=issues.steps_sync_revision+excluded.steps_sync_revision,
+  reproduction_steps=CASE WHEN excluded.steps_sync_revision > 0 THEN excluded.reproduction_steps ELSE issues.reproduction_steps END,
+  body=CASE WHEN excluded.steps_sync_revision > 0 THEN excluded.body ELSE issues.body END,
   author=excluded.author,
   assignees_json=excluded.assignees_json,
   updated_at=excluded.updated_at,
@@ -2094,7 +2107,7 @@ ON CONFLICT(repo, number) DO UPDATE SET
   auto_force_keep=excluded.auto_force_keep,
   auto_note_zh=excluded.auto_note_zh,
   auto_note_en=excluded.auto_note_en`,
-		DefaultRepo, pc.Number, pc.Title, pc.Body, model.ReproductionSteps(pc.Body), pc.Author, string(asgJSON), created, pc.CreatedAt, pc.UpdatedAt,
+		DefaultRepo, pc.Number, pc.Title, pc.Body, steps, boolToInt(hasBody), pc.Author, string(asgJSON), created, pc.CreatedAt, pc.UpdatedAt,
 		string(lbsJSON), boolToInt(isCan), boolToInt(isCust), ghSev,
 		req.Cat, req.Severity, req.Subsystem, boolToInt(req.IsBorderlineKept), boolToInt(req.ForceKeep), "", "",
 	); err != nil {
@@ -2960,7 +2973,7 @@ func (s *Store) ApplyBatchTriageDecisionsWithOptions(dec model.BatchTriageDecisi
 	}
 
 	_ = s.db.QueryRow(`SELECT COUNT(*) FROM pending_candidates WHERE repo = ?`, DefaultRepo).Scan(&res.RemainingPending)
-	_ = s.db.QueryRow(`SELECT COUNT(*) FROM issue_triage_state WHERE repo = ? AND needs_retriage = 1`, DefaultRepo).Scan(&res.RemainingRetriage)
+	_ = s.db.QueryRow(`SELECT COUNT(*) FROM effective_issue_review WHERE repo = ? AND needs_retriage = 1`, DefaultRepo).Scan(&res.RemainingRetriage)
 	return res, nil
 }
 
@@ -2988,7 +3001,7 @@ func (s *Store) CountRetriageNeeded() (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var cnt int
-	err := s.db.QueryRow(`SELECT COUNT(*) FROM issue_triage_state WHERE repo = ? AND needs_retriage = 1`, DefaultRepo).Scan(&cnt)
+	err := s.db.QueryRow(`SELECT COUNT(*) FROM effective_issue_review WHERE repo = ? AND needs_retriage = 1`, DefaultRepo).Scan(&cnt)
 	return cnt, err
 }
 
@@ -3190,7 +3203,7 @@ WHERE i.repo = ?`, DefaultRepo)
 		if rtRows, qErr := s.db.Query(`
 SELECT i.number
 FROM issues i
-JOIN issue_triage_state ts ON i.repo = ts.repo AND i.number = ts.number
+JOIN effective_issue_review ts ON i.repo = ts.repo AND i.number = ts.number
 WHERE i.repo = ? AND ts.needs_retriage = 1
 ORDER BY i.number DESC`, DefaultRepo); qErr == nil {
 			for rtRows.Next() {
@@ -3299,7 +3312,7 @@ SELECT
 FROM issues i
 LEFT JOIN issue_overrides o ON i.repo = o.repo AND i.number = o.number
 LEFT JOIN issue_notes nt ON i.repo = nt.repo AND i.number = nt.number
-LEFT JOIN issue_triage_state ts ON i.repo = ts.repo AND i.number = ts.number
+LEFT JOIN effective_issue_review ts ON i.repo = ts.repo AND i.number = ts.number
 LEFT JOIN issue_versions v ON i.repo = v.repo AND i.number = v.number
 WHERE i.repo = ?
 ORDER BY i.number DESC`, DefaultRepo)
