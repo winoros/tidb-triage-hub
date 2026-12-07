@@ -159,3 +159,10 @@ SELECT id, number, scenario, status, issue_updated_at, recorded_at,
        expected, actual, reason
 FROM issue_verifications WHERE number = 73030 ORDER BY id DESC;
 ```
+
+### GitHub labeling for accepted new issues
+
+After a live triage acceptance and verification recording for a new `pingcap/tidb` issue (never during `--dry-run`, and not for excluded, skipped, or conflicted candidates), synchronize two factual GitHub labels via `gh issue edit`:
+
+- **`affects-8.5`**: Add `affects-8.5` (and remove `may-affects-8.5` if present) when a newly accepted bug issue (excluding `ENHANCEMENT` and confirmed duplicates) is verified as `reproduced` on the latest published stable `8.5.x` release and does not already carry `affects-8.5`. Do not add `affects-8.5` on `not_reproduced`, `blocked`, or unverified assumptions, and do not auto-remove `may-affects-8.5` when 8.5 reproduction is negative or blocked.
+- **`fuzz/*`**: When a newly accepted issue's body or comments explicitly state it was discovered by fuzzing / a fuzzer and no `fuzz/*` label is present yet, add the matching existing `pingcap/tidb` label (`fuzz/sqlancer`, `fuzz/shiro`, `fuzz/randomtest`, `fuzz/schrddl`, `fuzz/comp`, or `fuzz/contribution`). Never infer a `fuzz/*` label solely from suspicious SQL or static/AI code audit, and never invent new labels; leave unmatched reports unlabeled and note them for human review.
