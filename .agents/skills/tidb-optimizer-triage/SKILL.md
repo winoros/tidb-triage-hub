@@ -160,7 +160,7 @@ Report backfill, re-triage, and quick exclude runs below following [Section 3](#
   ./bin/triage-hub backup
   ```
 
-- **Publish SQLite snapshot to GitHub Releases** (**human-triggered only** — run only when the user asks to publish the DB): pulls a fresh backup from the bound workbench, builds and verifies a public SQLite database from allowlisted tables and columns, and uploads `tidb_triage.db`, `tidb_triage.db.gz`, and `SHA256SUMS` to a versioned release. Once GitHub reports matching asset digests, it updates the `data-latest` release notes with the download links:
+- **Publish SQLite snapshot to GitHub Releases** (**human-triggered only** — run only when the user asks to publish the DB): pulls a fresh backup from the bound workbench, builds and verifies a public SQLite database from allowlisted tables and columns, and uploads `tidb_triage.db.gz` and `SHA256SUMS` to a versioned release. Once GitHub reports matching asset digests, it updates the `data-latest` release notes with the download links:
 
   ```bash
   ./bin/triage-hub publish-db --dry-run   # optional preview without touching GitHub

@@ -85,7 +85,7 @@ Targeted operations:
 
 ### Published SQLite Snapshot
 
-The [data-latest release](https://github.com/winoros/tidb-triage-hub/releases/tag/data-latest) links to the current SQLite database, compressed copy, and checksums. Each version contains explicitly selected tables and columns, including the pending queue, complete issue relations and current manual classifications and notes. See the [SQLite guide](docs/DATABASE_GUIDE.md) for scripted downloads and read-only queries.
+The [data-latest release](https://github.com/winoros/tidb-triage-hub/releases/tag/data-latest) links to the gzip-compressed SQLite database and its SHA-256 checksum. Each version contains explicitly selected tables and columns, including the pending queue, complete issue relations and current manual classifications and notes. See the [SQLite guide](docs/DATABASE_GUIDE.md) for scripted downloads and read-only queries.
 
 For local publication, pass a database path with `--db`, or a SQLite `file:` URI with an optional `mode=ro`, `rw`, or `rwc`. The publisher always reads an existing on-disk database. For a detached backup, `--from-file` accepts the literal filename.
 

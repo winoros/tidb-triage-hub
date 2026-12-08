@@ -15,6 +15,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/winoros/tidb-triage-hub/internal/store"
 )
 
 const testIndexTag = "data-latest"
@@ -131,7 +133,7 @@ func (g *fakeReleaseService) run(_ context.Context, dir, name string, args ...st
 		return reply(r)
 	}
 	if method == "PATCH" && r != nil && slices.Contains(args, "draft=false") {
-		if !r.Draft || len(r.Assets) != 3 {
+		if !r.Draft || len(r.Assets) != 2 {
 			t.Fatal("premature draft promotion")
 		}
 		r.Draft = false
@@ -163,7 +165,7 @@ func (g *fakeReleaseService) run(_ context.Context, dir, name string, args ...st
 		}
 		r.notes = string(b)
 		for tag, snapshot := range g.byTag {
-			if strings.HasPrefix(tag, snapshotTagPrefix) && strings.Contains(r.notes, "Snapshot tag: "+tag+"\n") && !snapshot.Draft && len(snapshot.files) == 3 {
+			if strings.HasPrefix(tag, snapshotTagPrefix) && strings.Contains(r.notes, "Snapshot tag: "+tag+"\n") && !snapshot.Draft && len(snapshot.files) == 2 {
 				return reply(r)
 			}
 		}
@@ -199,6 +201,24 @@ func TestPublishDBReleaseProtocol(t *testing.T) {
 	if _, err := publish(db); err == nil || index.notes != "previous" || len(g.byTag[g.version].files) != 1 || !g.byTag[g.version].Draft {
 		t.Fatalf("partial upload: %v", err)
 	}
+	expectedDB := filepath.Join(dir, "expected-public.db")
+	if err := store.ExportPublicBackup(context.Background(), db, expectedDB); err != nil {
+		t.Fatal(err)
+	}
+	expected, err := os.ReadFile(expectedDB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Model the first release with the same database bytes and the old two-line manifest.
+	gzBytes := g.byTag[g.version].files[publishGzipName]
+	oldManifest := fmt.Sprintf("%x  %s\n%x  %s\n", sha256.Sum256(expected), publishDBName, sha256.Sum256(gzBytes), publishGzipName)
+	oldTag := fmt.Sprintf("%s%x", snapshotTagPrefix, sha256.Sum256([]byte(oldManifest)))
+	if oldTag == g.version {
+		t.Fatal("new format reused the first release tag")
+	}
+	old := g.add(oldTag, false)
+	old.notes = "Snapshot tag: " + oldTag
+	old.files = map[string][]byte{publishDBName: expected, publishGzipName: gzBytes, publishManifestName: []byte(oldManifest)}
 	checkRefusal := func(why string) {
 		t.Helper()
 		before := g.writes
@@ -260,12 +280,22 @@ func TestPublishDBReleaseProtocol(t *testing.T) {
 	if err := z.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if len(raw) == 0 || !bytes.Equal(raw, files[publishDBName]) {
+	if !bytes.Equal(raw, expected) {
 		t.Fatal("gzip disagrees with database")
 	}
-	sums := fmt.Sprintf("%x  %s\n%x  %s\n", sha256.Sum256(raw), publishDBName, sha256.Sum256(files[publishGzipName]), publishGzipName)
+	sums := fmt.Sprintf("%x  %s\n", sha256.Sum256(files[publishGzipName]), publishGzipName)
 	if string(files[publishManifestName]) != sums {
 		t.Fatal("checksum mismatch")
+	}
+	if version.Tag != fmt.Sprintf("%s%x", snapshotTagPrefix, sha256.Sum256([]byte(sums))) {
+		t.Fatal("snapshot tag does not identify the new manifest")
+	}
+	if g.byTag[oldTag] != old || old.notes != "Snapshot tag: "+oldTag || len(old.files) != 3 || !bytes.Equal(old.files[publishDBName], expected) || !bytes.Equal(old.files[publishGzipName], gzBytes) || string(old.files[publishManifestName]) != oldManifest {
+		t.Fatal("previous three-asset release changed")
+	}
+	link := "https://github.com/example/triage/releases/download/" + version.Tag + "/"
+	if strings.Contains(index.notes, link+publishDBName+")") || !strings.Contains(index.notes, link+publishGzipName+")") || !strings.Contains(index.notes, link+publishManifestName+")") {
+		t.Fatal("rolling index must link to exactly the two published assets")
 	}
 	if _, err := os.Stat(g.dir); !os.IsNotExist(err) {
 		t.Fatal("temporary staging directory remains")
@@ -302,7 +332,7 @@ func TestPublishDBReleaseProtocol(t *testing.T) {
 	if _, err := publish(db); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(g.byTag[testIndexTag].notes, version.Tag) || other == nil || other.Draft || bytes.Equal(other.files[publishDBName], raw) {
+	if !strings.Contains(g.byTag[testIndexTag].notes, version.Tag) || other == nil || other.Draft || bytes.Equal(other.files[publishGzipName], files[publishGzipName]) {
 		t.Fatal("interleaved publishers mixed versions")
 	}
 	for _, msg := range []string{"HTTP 403: rate limit", "release not found"} {

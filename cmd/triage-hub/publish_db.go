@@ -46,7 +46,7 @@ For table schema, effective-field gotchas, and ready-to-run SQL queries, see [` 
 
 Snapshot tag: {{.Tag}}
 
-[Download SQLite](https://github.com/{{.Repo}}/releases/download/{{.Tag}}/{{.AssetName}}) · [Download gzip](https://github.com/{{.Repo}}/releases/download/{{.Tag}}/{{.GZName}}) · [SHA256SUMS](https://github.com/{{.Repo}}/releases/download/{{.Tag}}/SHA256SUMS)
+[Download gzip](https://github.com/{{.Repo}}/releases/download/{{.Tag}}/{{.GZName}}) · [SHA256SUMS](https://github.com/{{.Repo}}/releases/download/{{.Tag}}/SHA256SUMS)
 
 ### Snapshot Summary
 - **Published (UTC)**: ` + "`{{.PublishedUTC}}`" + `
@@ -57,20 +57,22 @@ Snapshot tag: {{.Tag}}
 ### Assets
 | File | Size | SHA-256 |
 | :--- | :--- | :--- |
-| ` + "`{{.AssetName}}`" + ` | {{.DBSizeHuman}} ({{.DBBytes}} bytes) | ` + "`{{.DBSHA256}}`" + ` |
 | ` + "`{{.GZName}}`" + ` | {{.GZSizeHuman}} ({{.GZBytes}} bytes) | ` + "`{{.GZSHA256}}`" + ` |
-| ` + "`SHA256SUMS`" + ` | Checksums for both assets | — |
+| ` + "`SHA256SUMS`" + ` | SHA-256 for the gzip file | — |
 
 ### Download & Inspect
 ` + "```bash" + `
 # Download into a fresh directory in the current working directory.
 set -e
 snapshot_dir=$(mktemp -d ./triage-snapshot.XXXXXXXX)
-gh release download {{.Tag}} --repo github.com/{{.Repo}} --pattern '{{.AssetName}}' --dir "$snapshot_dir"
+gh release download {{.Tag}} --repo github.com/{{.Repo}} --pattern '{{.GZName}}' --pattern SHA256SUMS --dir "$snapshot_dir"
+
+(cd "$snapshot_dir" && if command -v sha256sum >/dev/null 2>&1; then sha256sum -c SHA256SUMS; else shasum -a 256 -c SHA256SUMS; fi)
+gzip -dk "$snapshot_dir/{{.GZName}}"
 
 # Query read-only or open in local dashboard
-sqlite3 -readonly "$snapshot_dir/{{.AssetName}}" 'SELECT count(*) FROM issues;'
-./bin/triage-hub serve --db "file:$snapshot_dir/{{.AssetName}}?mode=ro" --readonly
+sqlite3 -readonly "$snapshot_dir/{{.DBName}}" 'SELECT count(*) FROM issues;'
+./bin/triage-hub serve --db "file:$snapshot_dir/{{.DBName}}?mode=ro" --readonly
 ` + "```" + `
 `))
 )
@@ -129,7 +131,6 @@ type publishAssetSummary struct {
 
 type stagedPublishBundle struct {
 	Assets     []publishAssetSummary
-	Manifest   publishAssetSummary
 	VersionTag string
 	NotesText  string
 	NotesPath  string
@@ -153,15 +154,12 @@ type publishDBResult struct {
 type releaseNotesTemplateData struct {
 	Repo         string
 	Tag          string
-	AssetName    string
+	DBName       string
 	GZName       string
 	PublishedUTC string
 	IssuesUTC    string
 	PRsUTC       string
 	Counts       publishCounts
-	DBBytes      int64
-	DBSizeHuman  string
-	DBSHA256     string
 	GZBytes      int64
 	GZSizeHuman  string
 	GZSHA256     string
@@ -246,7 +244,7 @@ func executePublishDBWithDeps(args []string, stdout io.Writer, deps publishDeps)
 		return fmt.Errorf("create work dir: %w", err)
 	}
 
-	stageDB := filepath.Join(assetsDir, publishDBName)
+	stageDB := filepath.Join(workDir, publishDBName)
 	source, err := stagePublishSnapshot(ctx, fromFile, *dbPath, *rem, *timeout, workDir, stageDB)
 	if err != nil {
 		return err
@@ -507,16 +505,16 @@ func inspectPublishSnapshot(ctx context.Context, path string) (publishSnapshotIn
 }
 
 func buildPublishAssets(ctx context.Context, assetsDir, workDir, repo, publishedUTC string, snap publishSnapshotInfo) (stagedPublishBundle, error) {
-	stageDB := filepath.Join(assetsDir, publishDBName)
+	stageDB := filepath.Join(workDir, publishDBName)
 	stageGZ := filepath.Join(assetsDir, publishGzipName)
 	stageSums := filepath.Join(assetsDir, publishManifestName)
 
-	dbAsset, gzAsset, err := gzipAndHashDB(ctx, stageDB, stageGZ)
+	gzAsset, err := gzipAndHashDB(ctx, stageDB, stageGZ)
 	if err != nil {
 		return stagedPublishBundle{}, err
 	}
 
-	sumsContent := fmt.Sprintf("%s  %s\n%s  %s\n", dbAsset.SHA256, publishDBName, gzAsset.SHA256, publishGzipName)
+	sumsContent := fmt.Sprintf("%s  %s\n", gzAsset.SHA256, gzAsset.Name)
 	if err := os.WriteFile(stageSums, []byte(sumsContent), 0o644); err != nil {
 		return stagedPublishBundle{}, fmt.Errorf("write SHA256SUMS: %w", err)
 	}
@@ -525,24 +523,23 @@ func buildPublishAssets(ctx context.Context, assetsDir, workDir, repo, published
 	manifestSHA := hex.EncodeToString(manifestDigest[:])
 	notes := releaseNotesTemplateData{
 		Repo:         repo,
-		AssetName:    publishDBName,
+		DBName:       publishDBName,
 		Tag:          snapshotTagPrefix + manifestSHA,
 		GZName:       publishGzipName,
 		PublishedUTC: publishedUTC,
 		IssuesUTC:    snap.Watermarks.IssuesUTC,
 		PRsUTC:       snap.Watermarks.PRsUTC,
 		Counts:       snap.Counts,
-		DBBytes:      dbAsset.SizeBytes,
-		DBSizeHuman:  formatByteSize(dbAsset.SizeBytes),
-		DBSHA256:     dbAsset.SHA256,
 		GZBytes:      gzAsset.SizeBytes,
 		GZSizeHuman:  formatByteSize(gzAsset.SizeBytes),
 		GZSHA256:     gzAsset.SHA256,
 	}
 
 	bundle := stagedPublishBundle{
-		Assets:     []publishAssetSummary{dbAsset, gzAsset},
-		Manifest:   publishAssetSummary{Name: publishManifestName, SizeBytes: int64(len(sumsContent)), SHA256: manifestSHA},
+		Assets: []publishAssetSummary{
+			gzAsset,
+			{Name: publishManifestName, SizeBytes: int64(len(sumsContent)), SHA256: manifestSHA},
+		},
 		VersionTag: notes.Tag,
 		NotesPath:  filepath.Join(workDir, "release_notes.md"),
 	}
@@ -570,15 +567,15 @@ func (r contextReader) Read(p []byte) (int, error) {
 	return r.src.Read(p)
 }
 
-func gzipAndHashDB(ctx context.Context, srcDB, dstGZ string) (raw, compressed publishAssetSummary, err error) {
+func gzipAndHashDB(ctx context.Context, srcDB, dstGZ string) (compressed publishAssetSummary, err error) {
 	in, err := os.Open(srcDB)
 	if err != nil {
-		return raw, compressed, err
+		return compressed, err
 	}
 	defer in.Close()
 	out, err := os.Create(dstGZ)
 	if err != nil {
-		return raw, compressed, err
+		return compressed, err
 	}
 	defer func() {
 		if closeErr := out.Close(); err == nil {
@@ -586,25 +583,24 @@ func gzipAndHashDB(ctx context.Context, srcDB, dstGZ string) (raw, compressed pu
 		}
 	}()
 
-	rawHash, gzHash := sha256.New(), sha256.New()
+	gzHash := sha256.New()
 	gz, err := gzip.NewWriterLevel(io.MultiWriter(out, gzHash), gzip.BestCompression)
 	if err != nil {
-		return raw, compressed, err
+		return compressed, err
 	}
-	n, err := io.Copy(io.MultiWriter(gz, rawHash), contextReader{ctx, in})
+	_, err = io.Copy(gz, contextReader{ctx, in})
 	if err != nil {
-		return raw, compressed, fmt.Errorf("compress staged db: %w", err)
+		return compressed, fmt.Errorf("compress staged db: %w", err)
 	}
 	if err := gz.Close(); err != nil {
-		return raw, compressed, fmt.Errorf("finalize gzip: %w", err)
+		return compressed, fmt.Errorf("finalize gzip: %w", err)
 	}
 	info, err := out.Stat()
 	if err != nil {
-		return raw, compressed, err
+		return compressed, err
 	}
-	raw = publishAssetSummary{Name: filepath.Base(srcDB), SizeBytes: n, SHA256: hex.EncodeToString(rawHash.Sum(nil))}
 	compressed = publishAssetSummary{Name: filepath.Base(dstGZ), SizeBytes: info.Size(), SHA256: hex.EncodeToString(gzHash.Sum(nil))}
-	return raw, compressed, ctx.Err()
+	return compressed, ctx.Err()
 }
 
 func formatByteSize(b int64) string {

@@ -6,9 +6,9 @@ For classification definitions (`cat`, `severity`, `subsystem`) and lifecycle ru
 
 ## 1. Download & Open Read-Only
 
-The [data-latest release](https://github.com/winoros/tidb-triage-hub/releases/tag/data-latest) links to one complete version. The publisher uploads all three assets to a versioned release, checks their GitHub SHA-256 digests, then updates the rolling release notes. A saved version tag continues to address that same set of files. Older fixed asset URLs under `releases/download/data-latest/` may still serve a previous snapshot. Use the links in the rolling release notes for the current version.
+The [data-latest release](https://github.com/winoros/tidb-triage-hub/releases/tag/data-latest) links to one complete version. The publisher uploads the gzip file and checksum manifest to a versioned release, checks their GitHub SHA-256 digests, then updates the rolling release notes. A saved version tag continues to address that same set of files. Older fixed asset URLs under `releases/download/data-latest/` may still serve a previous snapshot. Use the links in the rolling release notes for the current version.
 
-Version releases contain exactly `tidb_triage.db`, `tidb_triage.db.gz`, and `SHA256SUMS`. The publisher reuses a published version only when all three GitHub asset digests match. An existing draft at either tag requires maintainer inspection. An interrupted upload can leave a draft. The previous rolling links stay active until the update succeeds. If multiple publishers update the index, the last successful update sets the links.
+New versions contain exactly `tidb_triage.db.gz` and `SHA256SUMS`, which lists the gzip checksum. The first version also provides the uncompressed database at its original download URL. The publisher reuses a published version only when the asset names and both GitHub digests match. An existing draft at either tag requires maintainer inspection. An interrupted upload can leave a draft. The previous rolling links stay active until the update succeeds. If multiple publishers update the index, the last successful update sets the links.
 
 The public SQLite file is rebuilt using an explicit table and column allowlist. It includes pending candidates, complete issue relations, current manual classifications and notes, verification observations, and the daily aggregate bug count. Login sessions are empty. Historical batch results in `sync_runs`, legacy note copies, and newly introduced tables and columns are excluded from the export. JSON columns selected for publication retain their complete values. Store future private audit fields in a separate table or column outside the allowlist.
 
@@ -20,10 +20,11 @@ snapshot_tag=$(gh release view data-latest --repo "$repo" --json body \
   --jq '.body | capture("(?m)^Snapshot tag: (?<tag>triage-snapshot-[a-f0-9]{64})").tag')
 test -n "$snapshot_tag"
 snapshot_dir=$(mktemp -d ./triage-snapshot.XXXXXXXX)
-gh release download "$snapshot_tag" --repo "$repo" --pattern tidb_triage.db --pattern SHA256SUMS --dir "$snapshot_dir"
+gh release download "$snapshot_tag" --repo "$repo" --pattern tidb_triage.db.gz --pattern SHA256SUMS --dir "$snapshot_dir"
 
-# Verify the downloaded database (Linux or macOS).
-(cd "$snapshot_dir" && grep ' tidb_triage\.db$' SHA256SUMS | if command -v sha256sum >/dev/null 2>&1; then sha256sum -c -; else shasum -a 256 -c -; fi)
+# Verify the gzip entry (also present in the first version), then unpack for SQLite.
+(cd "$snapshot_dir" && grep -E '^[0-9a-f]{64}  tidb_triage\.db\.gz$' SHA256SUMS | if command -v sha256sum >/dev/null 2>&1; then sha256sum -c -; else shasum -a 256 -c -; fi)
+gzip -dk "$snapshot_dir/tidb_triage.db.gz"
 ```
 
 The workbench recognizes the public format and opens it only in read-only mode. Use a workbench backup for writable recovery.

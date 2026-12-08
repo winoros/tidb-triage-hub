@@ -202,7 +202,7 @@ func TestPublishDBDryRunFromFileIsolationAndWatermarks(t *testing.T) {
 	if res.Counts.Issues != 2 || res.Counts.IssueRelations != 1 || res.Counts.IssueVerifications != 3 || res.Counts.PullRequests != 1 {
 		t.Fatalf("unexpected counts: %+v", res.Counts)
 	}
-	if len(res.Assets) != 2 || res.Assets[0].Name != "tidb_triage.db" || res.Assets[1].Name != "tidb_triage.db.gz" {
+	if len(res.Assets) != 2 || res.Assets[0].Name != publishGzipName || res.Assets[1].Name != publishManifestName {
 		t.Fatalf("unexpected assets: %+v", res.Assets)
 	}
 	if !strings.Contains(res.ReleaseNotes, "https://github.com/example/triage/blob/main/docs/DATABASE_GUIDE.md") {

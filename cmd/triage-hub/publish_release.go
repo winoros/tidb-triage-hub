@@ -100,9 +100,8 @@ func existingDraftError(tag string) error {
 
 func (p releasePublisher) snapshot(ctx context.Context, bundle stagedPublishBundle, current *githubRelease) error {
 	tag := bundle.VersionTag
-	files := append(append([]publishAssetSummary(nil), bundle.Assets...), bundle.Manifest)
 	if current != nil {
-		if err := p.verify(ctx, current, files); err != nil {
+		if err := p.verify(ctx, current, bundle.Assets); err != nil {
 			return fmt.Errorf("verify published snapshot %s: %w", tag, err)
 		}
 		return nil
@@ -124,13 +123,13 @@ func (p releasePublisher) snapshot(ctx context.Context, bundle stagedPublishBund
 	// Bind every operation to the ID returned by creation. A concurrent
 	// same-tag draft belongs to its creator, even if tag lookup finds it.
 	resource := fmt.Sprintf("%s/%d", endpoint, draft.ID)
-	for _, f := range files {
+	for _, f := range bundle.Assets {
 		upload := "https://uploads.github.com/" + resource + "/assets?name=" + f.Name
 		if _, err := p.api(ctx, "upload "+f.Name+" to "+tag, "POST", upload, "--input", f.Name, "-H", "Content-Type: application/octet-stream", "-H", fmt.Sprintf("Content-Length: %d", f.SizeBytes)); err != nil {
 			return err
 		}
 	}
-	if err := p.verify(ctx, draft, files); err != nil {
+	if err := p.verify(ctx, draft, bundle.Assets); err != nil {
 		return fmt.Errorf("verify uploaded snapshot %s: %w", tag, err)
 	}
 	_, err = p.api(ctx, "publish verified snapshot "+tag, "PATCH", resource, "-F", "draft=false", "-f", "make_latest=false")
