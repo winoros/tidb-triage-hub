@@ -90,11 +90,12 @@ func ValidateAndPrepareDecisions(
 		return dec, nil, protocolErr
 	}
 	out := model.BatchTriageDecisions{
-		NewIssues:     make(map[string]model.TriagePatchRequest),
-		ExcludeIssues: make(map[string]string),
-		Overrides:     make(map[string]model.TriagePatchRequest),
-		Notes:         make(map[string]model.NotePatchRequest),
-		ManualPRLinks: make(map[string][]string),
+		ExpectedAbsentIssues: dec.ExpectedAbsentIssues,
+		NewIssues:            make(map[string]model.TriagePatchRequest),
+		ExcludeIssues:        make(map[string]string),
+		Overrides:            make(map[string]model.TriagePatchRequest),
+		Notes:                make(map[string]model.NotePatchRequest),
+		ManualPRLinks:        make(map[string][]string),
 	}
 	if dec.ExpectedVersions != nil {
 		out.ExpectedVersions = make(map[string]model.ReviewVersion, len(dec.ExpectedVersions))
@@ -197,7 +198,7 @@ func ValidateAndPrepareDecisions(
 
 	seenNewRaw := make(map[int]string)
 	activeNew := make(map[int]string)
-	skippedNewTodoNums := make(map[int]bool)
+	skippedTodoMembers := make(map[int]bool)
 	for k, patch := range dec.NewIssues {
 		num, err := normalizeIssueKey(k)
 		if err != nil {
@@ -210,14 +211,13 @@ func ValidateAndPrepareDecisions(
 		if _, isExcluded := excludedByNum[num]; isExcluded {
 			// Auto-resolve untouched pending template entry when moved to `exclude_issues`
 			if patch.Note == nil || patch.Note.IsEmpty() || isTodoNote(patch.Note) {
-				skippedNewTodoNums[num] = true
 				continue
 			}
 			return out, nil, fmt.Errorf("issue #%d appears in both `new_issues` (with completed note) and `exclude_issues`; keep only one", num)
 		}
 		if isTodoNote(patch.Note) {
 			if opts.SkipTodo {
-				skippedNewTodoNums[num] = true
+				skippedTodoMembers[num] = true
 				continue
 			}
 			return out, nil, fmt.Errorf("issue #%d: `note` still contains `TODO:` placeholder (complete the note or pass --skip-todo)", num)
@@ -257,6 +257,7 @@ func ValidateAndPrepareDecisions(
 		seenOvrRaw[num] = k
 		if isTodoNote(patch.Note) {
 			if opts.SkipTodo {
+				skippedTodoMembers[num] = true
 				continue
 			}
 			return out, nil, fmt.Errorf("override #%d: `note` still contains `TODO:` placeholder (complete the note or pass --skip-todo)", num)
@@ -303,6 +304,7 @@ func ValidateAndPrepareDecisions(
 		noteObj := np.LocalizedNote()
 		if isTodoNote(noteObj) {
 			if opts.SkipTodo {
+				skippedTodoMembers[num] = true
 				continue
 			}
 			return out, nil, fmt.Errorf("issue #%d: `notes` entry still contains `TODO:` placeholder (complete the note or pass --skip-todo)", num)
@@ -357,7 +359,7 @@ func ValidateAndPrepareDecisions(
 			cleaned = append(cleaned, s)
 		}
 		if len(cleaned) > 0 {
-			if skippedNewTodoNums[num] {
+			if _, input := seenNewRaw[num]; input && activeNew[num] == "" {
 				continue
 			}
 			out.ManualPRLinks[strconv.Itoa(num)] = cleaned
@@ -388,6 +390,29 @@ func ValidateAndPrepareDecisions(
 		out.AckRetriage = append(out.AckRetriage, num)
 	}
 
+	// A placeholder only defers its groups when the member has no retained action.
+	for n := range skippedTodoMembers {
+		key := strconv.Itoa(n)
+		_, excluded := out.ExcludeIssues[key]
+		_, added := out.NewIssues[key]
+		_, overridden := out.Overrides[key]
+		_, noted := out.Notes[key]
+		if excluded || added || overridden || noted || len(out.ManualPRLinks[key]) > 0 || seenAck[n] {
+			delete(skippedTodoMembers, n)
+		}
+	}
+	for _, group := range dec.IssueRelations {
+		skip := false
+		for _, n := range group.Issues {
+			if skippedTodoMembers[n] {
+				skip = true
+				break
+			}
+		}
+		if !skip {
+			out.IssueRelations = append(out.IssueRelations, group)
+		}
+	}
 	if opts.StrictNotes && len(warnings) > 0 {
 		w := warnings[0]
 		return out, warnings, fmt.Errorf("strict note check failed on issue #%d (%s): %s", w.Issue, w.Field, w.Message)

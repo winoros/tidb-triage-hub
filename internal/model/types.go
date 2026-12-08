@@ -177,31 +177,32 @@ type ReviewPrecondition struct {
 }
 
 type IssueRecord struct {
-	Version          *ReviewVersion `json:"version,omitempty"`
-	Number           int            `json:"number"`
-	Title            string         `json:"title"`
-	Author           string         `json:"author"`
-	Assignees        []string       `json:"assignees"`
-	Created          string         `json:"created"`
-	CreatedAt        string         `json:"created_at"`
-	UpdatedAt        string         `json:"updated_at"`
-	UpdatedDisplay   string         `json:"updated_display"`
-	Labels           []string       `json:"labels"`
-	IsCanonical      bool           `json:"is_canonical"`
-	IsCustomer       bool           `json:"is_customer"`
-	IsBorderlineKept bool           `json:"is_borderline_kept"`
-	Cat              string         `json:"cat"`
-	DiffRank         int            `json:"diff_rank"`
-	Severity         string         `json:"severity"`
-	SevRank          int            `json:"sev_rank"`
-	GHSeverity       string         `json:"gh_severity"`
-	Subsystem        string         `json:"subsystem"`
-	Note             *LocalizedNote `json:"note"`
-	PRs              []LinkedPRRef  `json:"prs"`
-	HasPR            bool           `json:"has_pr"`
-	HasOpenPR        bool           `json:"has_open_pr"`
-	HasAnyOpenPR     bool           `json:"has_any_open_pr"`
-	HasMergedPR      bool           `json:"has_merged_pr"`
+	IssueRelations   []IssueRelation `json:"issue_relations,omitempty"`
+	Version          *ReviewVersion  `json:"version,omitempty"`
+	Number           int             `json:"number"`
+	Title            string          `json:"title"`
+	Author           string          `json:"author"`
+	Assignees        []string        `json:"assignees"`
+	Created          string          `json:"created"`
+	CreatedAt        string          `json:"created_at"`
+	UpdatedAt        string          `json:"updated_at"`
+	UpdatedDisplay   string          `json:"updated_display"`
+	Labels           []string        `json:"labels"`
+	IsCanonical      bool            `json:"is_canonical"`
+	IsCustomer       bool            `json:"is_customer"`
+	IsBorderlineKept bool            `json:"is_borderline_kept"`
+	Cat              string          `json:"cat"`
+	DiffRank         int             `json:"diff_rank"`
+	Severity         string          `json:"severity"`
+	SevRank          int             `json:"sev_rank"`
+	GHSeverity       string          `json:"gh_severity"`
+	Subsystem        string          `json:"subsystem"`
+	Note             *LocalizedNote  `json:"note"`
+	PRs              []LinkedPRRef   `json:"prs"`
+	HasPR            bool            `json:"has_pr"`
+	HasOpenPR        bool            `json:"has_open_pr"`
+	HasAnyOpenPR     bool            `json:"has_any_open_pr"`
+	HasMergedPR      bool            `json:"has_merged_pr"`
 
 	// Workbench & dynamic re-triage metadata
 	ManualOverride  bool              `json:"manual_override,omitempty"`
@@ -413,6 +414,7 @@ type SuggestedTriage struct {
 }
 
 type PendingCandidate struct {
+	IssueRelations          []IssueRelation   `json:"issue_relations,omitempty"`
 	ManualReproductionSteps bool              `json:"manual_reproduction_steps,omitempty"`
 	BodyFetched             bool              `json:"body_fetched,omitempty"`
 	ReproductionSteps       string            `json:"reproduction_steps,omitempty"`
@@ -440,6 +442,7 @@ type PendingCandidate struct {
 func (p PendingCandidate) HasBody() bool { return p.BodyFetched || p.Body != "" }
 
 type RetriageCandidate struct {
+	IssueRelations    []IssueRelation   `json:"issue_relations,omitempty"`
 	UpdatedAt         string            `json:"updated_at"`
 	ReproductionSteps string            `json:"reproduction_steps,omitempty"`
 	Version           *ReviewVersion    `json:"version,omitempty"`
@@ -467,13 +470,14 @@ type RetriageCandidate struct {
 }
 
 type ExcludedIssueRecord struct {
-	Version        *ReviewVersion `json:"version,omitempty"`
-	Number         int            `json:"number"`
-	Title          string         `json:"title,omitempty"`
-	Reason         string         `json:"reason"`
-	ExcludedLabels []string       `json:"excluded_labels,omitempty"`
-	Source         string         `json:"source,omitempty"`
-	ExcludedAt     string         `json:"excluded_at"`
+	IssueRelations []IssueRelation `json:"issue_relations,omitempty"`
+	Version        *ReviewVersion  `json:"version,omitempty"`
+	Number         int             `json:"number"`
+	Title          string          `json:"title,omitempty"`
+	Reason         string          `json:"reason"`
+	ExcludedLabels []string        `json:"excluded_labels,omitempty"`
+	Source         string          `json:"source,omitempty"`
+	ExcludedAt     string          `json:"excluded_at"`
 }
 
 // FlexIntList unmarshals JSON arrays containing either integers ([73063]) or issue strings (["73063", "#73064"]).
@@ -513,10 +517,11 @@ func (f *FlexIntList) UnmarshalJSON(data []byte) error {
 }
 
 type TriageConflict struct {
-	Issue   int    `json:"issue"`
-	Action  string `json:"action"`
-	Kind    string `json:"kind"`
-	Message string `json:"message"`
+	RelationKey string `json:"relation_key,omitempty"`
+	Issue       int    `json:"issue"`
+	Action      string `json:"action"`
+	Kind        string `json:"kind"`
+	Message     string `json:"message"`
 }
 
 type NotePatchRequest struct {
@@ -555,7 +560,17 @@ func (n *NotePatchRequest) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// IssueRelation describes one reviewed relationship among two or more TiDB issues.
+type IssueRelation struct {
+	Key    string `json:"key"`
+	Issues []int  `json:"issues"`
+	Reason string `json:"reason"`
+}
+
 type BatchTriageDecisions struct {
+	// Only relation writes may register a reviewed issue with no local identity.
+	ExpectedAbsentIssues []int           `json:"expected_absent_issues,omitempty"`
+	IssueRelations       []IssueRelation `json:"issue_relations,omitempty"`
 	// ExpectedVersions covers every selected action, including ack/exclude/manual links.
 	// A non-nil map opts into the version protocol and requires an entry for each action.
 	ExpectedVersions map[string]ReviewVersion      `json:"expected_versions"`

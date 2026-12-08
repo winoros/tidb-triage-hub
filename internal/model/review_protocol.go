@@ -2,6 +2,7 @@ package model
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -25,6 +26,23 @@ func normalizeReviewKeys[V any](input map[string]V) (map[string]V, error) {
 	return out, nil
 }
 
+// Normalized returns the canonical representation used by decisions and seed imports.
+func (group IssueRelation) Normalized() (IssueRelation, error) {
+	group.Key = strings.TrimSpace(group.Key)
+	group.Reason = strings.TrimSpace(group.Reason)
+	if group.Key == "" || group.Reason == "" || len(group.Issues) < 2 {
+		return group, fmt.Errorf("issue_relations requires a key, a reason and at least two issues (key %q)", group.Key)
+	}
+	group.Issues = slices.Clone(group.Issues)
+	slices.Sort(group.Issues)
+	for i, n := range group.Issues {
+		if n <= 0 || (i > 0 && n == group.Issues[i-1]) {
+			return group, fmt.Errorf("issue_relations %q: invalid or repeated issue #%d", group.Key, n)
+		}
+	}
+	return group, nil
+}
+
 // NormalizeBatchReviewProtocol is the compatibility boundary. Any explicit
 // version opts the whole batch into CAS; legacy timestamps never coexist with
 // version guards internally. All keys are canonical before store planning.
@@ -44,6 +62,19 @@ func NormalizeBatchReviewProtocol(dec BatchTriageDecisions) (BatchTriageDecision
 	}
 	if dec.ManualPRLinks, err = normalizeReviewKeys(dec.ManualPRLinks); err != nil {
 		return dec, err
+	}
+	dec.IssueRelations = slices.Clone(dec.IssueRelations)
+	keys := map[string]bool{}
+	for i, group := range dec.IssueRelations {
+		group, err = group.Normalized()
+		if err != nil {
+			return dec, err
+		}
+		if keys[group.Key] {
+			return dec, fmt.Errorf("duplicate issue_relations key %q", group.Key)
+		}
+		keys[group.Key] = true
+		dec.IssueRelations[i] = group
 	}
 	if dec.ExpectedVersions, err = normalizeReviewKeys(dec.ExpectedVersions); err != nil {
 		return dec, err
@@ -76,7 +107,21 @@ func NormalizeBatchReviewProtocol(dec BatchTriageDecisions) (BatchTriageDecision
 			return dec, err
 		}
 	}
+	absent := make(map[int]bool, len(dec.ExpectedAbsentIssues))
+	for _, n := range dec.ExpectedAbsentIssues {
+		_, known := dec.ExpectedVersions[strconv.Itoa(n)]
+		if n <= 0 || known || absent[n] {
+			return dec, fmt.Errorf("invalid, duplicate or already versioned expected_absent_issues member #%d", n)
+		}
+		absent[n] = true
+	}
+	if len(absent) > 0 && dec.ExpectedVersions == nil {
+		dec.ExpectedVersions = map[string]ReviewVersion{}
+	}
 	if dec.ExpectedVersions == nil {
+		if len(dec.IssueRelations) > 0 && strings.TrimSpace(dec.BaseExportedAt) != "" {
+			return dec, fmt.Errorf("issue_relations requires expected_versions for each member when base_exported_at is supplied")
+		}
 		return dec, nil
 	}
 	for key, v := range dec.ExpectedVersions {
@@ -109,6 +154,16 @@ func NormalizeBatchReviewProtocol(dec BatchTriageDecisions) (BatchTriageDecision
 	for key := range dec.ExcludeIssues {
 		if err := check(key); err != nil {
 			return dec, err
+		}
+	}
+	for _, group := range dec.IssueRelations {
+		for _, n := range group.Issues {
+			if absent[n] {
+				continue
+			}
+			if err := check(strconv.Itoa(n)); err != nil {
+				return dec, err
+			}
 		}
 	}
 	for key := range dec.ManualPRLinks {

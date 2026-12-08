@@ -114,11 +114,14 @@ test('first pending render prefills exclusion suggestion and preserves an intent
   };
   vm.createContext(ctx);
   vm.runInContext(sourceFunction('copyReviewVersion') + '\n' + sourceFunction('pendingReviewBinding'), ctx);
+  vm.runInContext(sourceFunction('formatIssueRelations'), ctx);
   const render = () => vm.runInContext(html.slice(start, end), ctx);
   render();
   assert.match(ctx.body.innerHTML, /class="p-ex-reason"[^>]*value="Executor issue"/);
+  ctx.PENDING[0].issue_relations = [{key: 'planner', issues: [42, 43, 44], reason: 'Different projection failures'}];
   ctx.pendingDrafts['42'].exReason = '';
   render();
+  assert.match(ctx.body.innerHTML, /issues\/43.*issues\/44.*Different projection failures/);
   assert.match(ctx.body.innerHTML, /class="p-ex-reason"[^>]*value=""/);
 });
 
@@ -271,7 +274,7 @@ function inboxHarness() {
     setDatasetAndRender: (_ds, pending) => { ctx.PENDING = pending; },
   };
   vm.createContext(ctx);
-  vm.runInContext(['focusAfterDrawerRender', 'copyReviewVersion', 'pendingReviewBinding', 'capturePendingCardDraft', 'discardPendingDraft',
+  vm.runInContext(['formatIssueRelations', 'focusAfterDrawerRender', 'copyReviewVersion', 'pendingReviewBinding', 'capturePendingCardDraft', 'discardPendingDraft',
     'applyWorkbenchSnapshot', 'reviewLatestPending', 'markPendingFieldDirty', 'validReviewVersion', 'cardReviewVersion'].map(sourceFunction).join('\n'), ctx);
   const start = html.indexOf('    capturePendingCardDrafts = function(');
   const end = html.indexOf('\n    document.getElementById("pendingInboxBtn")', start);
@@ -408,7 +411,7 @@ function editorHarness() {
     calls: [], apiFetch: (path, opts) => { ctx.calls.push({ path, opts, payload: opts?.body ? JSON.parse(opts.body) : null }); return new Promise(() => {}); },
   };
   vm.createContext(ctx);
-  const names = ['renderInspectSummary', 'activeDrawer', 'focusAfterDrawerRender', 'copyReviewVersion', 'recordNote', 'editValuesFromRecord', 'validReviewVersion', 'editDraftFromRecord',
+  const names = ['formatIssueRelations', 'renderInspectSummary', 'activeDrawer', 'focusAfterDrawerRender', 'copyReviewVersion', 'recordNote', 'editValuesFromRecord', 'validReviewVersion', 'editDraftFromRecord',
     'canSubmitEditDraft', 'populateEditDrawerFormFromRecord', 'syncOpenEditDrawerSessionUI', 'openEditDrawer', 'closeEditDrawer',
     'closeInboxDrawer', 'readEditFormValues', 'restoreEditFormValues', 'freezeSessionDrafts', 'restoreSessionDrafts', 'clearSessionDrafts',
     'noteForPatch', 'submitCurrentOverride', 'syncEditSeverityConstraints', 'reviewLatestEdit', 'refreshOpenEditDrawer', 'applySessionState',
@@ -825,4 +828,14 @@ test('GitHub sign-in and identity display follow session permissions', () => {
   assert.equal(elements.githubIdentity.textContent, '@someone');
   assert.equal(elements.authLogoutBtn.hidden, false);
   assert.equal(elements.syncPrsBtn.hidden, true);
+});
+
+test('dropping maintainer access clears relation groups before the public refresh', () => {
+  const rec = { number: 100, issue_relations: [{ issues: [100, 200], reason: 'Pending review' }] };
+  const ctx = { window: { REPORT_DATASET: { records: [rec] } }, sessionEpoch: 1,
+    rebuildDerivedIndexes() {}, appUrl: x => x, fetch: () => new Promise(() => {}) };
+  vm.createContext(ctx);
+  vm.runInContext(sourceFunction('stripWorkbenchFromDataset'), ctx);
+  ctx.stripWorkbenchFromDataset();
+  assert.equal(rec.issue_relations, undefined);
 });

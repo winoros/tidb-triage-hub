@@ -1038,6 +1038,7 @@ WHERE i.repo = ? AND i.number = ?`, DefaultRepo, n).Scan(&effCat, &effFK); err =
 			return issuesync.SyncAppliedOutcome{}, err
 		}
 		pcClean := pc
+		pcClean.IssueRelations = nil
 		pcClean.SyncWatermark = ""
 		pcClean.Version = nil
 		if err := normalizePendingPRCacheInTx(tx, &pcClean); err != nil {
@@ -1754,7 +1755,12 @@ func pruneLocalAcceptedDeltaInTx(tx *sql.Tx, number int) {
 func (s *Store) ListExcludedIssues() ([]model.ExcludedIssueRecord, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return listExcludedIssuesFrom(s.db)
+	tx, err := s.beginReviewRead()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	return listExcludedIssuesFrom(tx)
 }
 
 func listExcludedIssuesFrom(q sqlExecQuerier) ([]model.ExcludedIssueRecord, error) {
@@ -1768,6 +1774,10 @@ ORDER BY e.excluded_at DESC, e.number DESC`, DefaultRepo)
 	}
 	defer rows.Close()
 
+	relations, err := readIssueRelations(q, nil)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]model.ExcludedIssueRecord, 0)
 	for rows.Next() {
 		var r model.ExcludedIssueRecord
@@ -1776,6 +1786,7 @@ ORDER BY e.excluded_at DESC, e.number DESC`, DefaultRepo)
 		if err := rows.Scan(&r.Number, &r.Title, &r.Reason, &lbsJSON, &r.Source, &r.ExcludedAt, &r.Version.Review, &r.Version.Notes); err != nil {
 			return nil, err
 		}
+		r.IssueRelations = relations[r.Number]
 		_ = json.Unmarshal([]byte(lbsJSON), &r.ExcludedLabels)
 		out = append(out, r)
 	}
@@ -1882,6 +1893,7 @@ func (s *Store) PersistEnrichedPendingCandidates(candidates []model.PendingCandi
 			return nil, err
 		}
 		pcClean := pc
+		pcClean.IssueRelations = nil
 		pcClean.SyncWatermark = ""
 		pcClean.Version = nil
 		if err := normalizePendingPRCacheInTx(tx, &pcClean); err != nil {
@@ -1919,6 +1931,13 @@ WHERE repo = ? AND number = ? AND revision = ?`,
 	}
 	if err := s.reevaluateIssueRetriageInTx(tx, nums); err != nil {
 		return nil, err
+	}
+	relations, err := readIssueRelations(tx, nil)
+	if err != nil {
+		return nil, err
+	}
+	for i := range surviving {
+		surviving[i].IssueRelations = relations[surviving[i].Number]
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
@@ -2037,6 +2056,7 @@ func listRetriageCandidatesFrom(q sqlExecQuerier, onlyFlagged bool, specificNums
 			return nil, err
 		}
 		out = append(out, model.RetriageCandidate{
+			IssueRelations:    r.IssueRelations,
 			UpdatedAt:         r.UpdatedAt,
 			PRDetails:         details,
 			Version:           r.Version,

@@ -58,6 +58,7 @@ SiteI18n.extend("zh-CN", {
       "editSteps": "编辑复现步骤",
       "previousStepsDraft": "上一复核版本的编辑草稿",
       "saveSteps": "保存已复核的步骤",
+      "relatedIssues": "关联 issue",
       "storedSteps": "已保存的步骤",
       "proposedSteps": "正文提取的步骤",
       "emptySteps": "（空）",

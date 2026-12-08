@@ -2208,6 +2208,15 @@
     document.getElementById("matrixCounts").textContent = context.dataset.breakdown;
   }
 
+  function formatIssueRelations(record) {
+    return (record.issue_relations || []).map(function(group) {
+      var links = group.issues.filter(function(n) { return Number.isSafeInteger(n) && n > 0 && n !== record.number; }).map(function(n) {
+        return '<a href="https://github.com/pingcap/tidb/issues/' + n + '" target="_blank" rel="noopener">#' + n + '</a>';
+      });
+      return '<div class="note-callout">' + esc(t("report.rw.relatedIssues")) + ' · ' + links.join(", ") + '<br>' + fmtInlineCode(group.reason) + '</div>';
+    }).join("");
+  }
+
   function formatPrChip(p) {
     var key = p.repo + "#" + p.num;
     var st = (p.state === "OPEN" || p.state === "DRAFT") ? PR_STATUS[key] : null;
@@ -2474,7 +2483,7 @@
         '<td>' +
           '<div class="record-top"><a class="id-num-link" href="' + issUrl + '" target="_blank" rel="noopener" title="' + esc(t("report.rw.drawer.openGh")) + '">#' + r.number + ICONS.ext + '</a>' + tags + '</div>' +
           '<button type="button" class="iss-title-link" data-edit-issue="' + r.number + '" title="' + esc(actLabel) + '">' + fmtInlineCode(r.title) + '</button>' +
-          noteHtml + prWrap +
+          noteHtml + formatIssueRelations(r) + prWrap +
         '</td>' +
         '<td><div class="cls-stack"><div class="cls-line">' + sevPill +
           '<span class="badge ' + (BADGE_CLS[r.cat] || "badge-other") + '" title="' + esc(t("report.enums.cat." + r.cat) + " · " + t("report.enums.diff." + r.cat)) + '">' + esc(t("report.enums.catShort." + r.cat)) + '</span>' +
@@ -2797,6 +2806,8 @@
         delete ds.sync_meta.excluded_issue_nums;
       }
       (ds.records || []).forEach(function(r) {
+        // The public snapshot restores groups whose entire membership is visible.
+        delete r.issue_relations;
         delete r.needs_retriage;
         delete r.retriage_reasons;
         delete r.retriage_details;
@@ -3291,7 +3302,7 @@
     wrap.innerHTML = '<dl class="inspect-facts">' +
       fact("catLabel", t("report.enums.cat." + rec.cat)) + fact("sevLabel", t("report.enums.severity." + rec.severity)) +
       fact("subLabel", t("report.enums.subsystem." + rec.subsystem)) +
-      fact("sectionFlags", flags.join(" · ") || "—") + '</dl><h3>' + esc(t("report.rw.drawer.rootCause")) + '</h3>' + notes;
+      fact("sectionFlags", flags.join(" · ") || "—") + '</dl><h3>' + esc(t("report.rw.drawer.rootCause")) + '</h3>' + notes + formatIssueRelations(rec);
   }
 
   function syncOpenEditDrawerSessionUI(resetExcludeDraft) {
@@ -3871,6 +3882,7 @@
             '<div><a class="iss-title-link" href="' + issUrl + '" target="_blank" rel="noopener">#' + item.number + titleDisp + '</a></div>' +
             '<button type="button" class="btn x-restore-btn">' + ICONS.reset + '<span>' + esc(t("report.rw.inbox.restoreBtn")) + '</span></button>' +
           '</div>' +
+          formatIssueRelations(item) +
           (item.reason ? '<div class="note-callout" style="margin-top:0;">' + fmtInlineCode(item.reason) + '</div>' : '') +
           (lblHtml ? '<div class="tag-row" style="margin-top:0;">' + lblHtml + '</div>' : '') +
           '<div style="font-size:11.5px;color:var(--muted);">' + esc(t("report.rw.inbox.excludedMeta", { date: dateDisp, source: srcDisp })) + '</div>' +
@@ -3957,7 +3969,7 @@
             '<div class="cls-line">' + sevPill + catPill + subTxt + '</div>' +
             (noteStr ? '<div class="note-callout" style="margin-top:0;">' + fmtInlineCode(noteStr) + '</div>' : '') +
             '<ul class="retriage-list" style="background:var(--med-bg);border:1px solid var(--med-bd);border-radius:6px;padding:7px 10px 7px 24px;">' + detLi + '</ul>' +
-            prsHtml +
+            formatIssueRelations(rec) + prsHtml +
             '<div class="ctrl-row" style="justify-content:flex-end;margin-top:2px;">' +
               '<button type="button" class="btn r-cal-btn">' + ICONS.edit + '<span>' + esc(t("report.rw.inbox.recalibrateBtn")) + '</span></button>' +
               (hasClassificationReview(rec) ? '<button type="button" class="btn btn-primary r-keep-btn">' + ICONS.check + '<span>' + esc(t("report.rw.inbox.keepCurrentBtn")) + '</span></button>' : '') +
@@ -4048,7 +4060,7 @@
             '<span class="tag-mini tag-keep">' + esc(t("report.rw.inbox.scopesLabel")) + ': ' + esc((pc.matched_scopes || []).join(", ")) + '</span>' +
             (pc.labels || []).map(function(l) { return '<span class="tag-mini">' + esc(l) + '</span>'; }).join("") +
           '</div>' +
-          sugHtml +
+          formatIssueRelations(pc) + sugHtml +
           (pc.manual_reproduction_steps ? '<details><summary>' + esc(t("report.rw.storedSteps")) + '</summary><pre>\n' + esc(pc.reproduction_steps || t("report.rw.emptySteps")) + '</pre></details>' : '') +
           (stale ? '<div class="sug-banner">' + esc(t("report.rw.inbox.staleDraft")) + ' <button type="button" class="btn p-review-btn">' + esc(t("report.rw.inbox.reviewLatest")) + '</button></div>' : '') +
           '<details><summary class="p-body-summary" style="cursor:pointer;font-size:12px;font-weight:600;color:var(--accent)">' + esc(t("report.rw.inbox.bodySummary", { comments: (pc.recent_comments || []).length })) + '</summary>' +

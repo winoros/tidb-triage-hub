@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -767,5 +769,119 @@ func TestLocalDryRunWithoutDBAndBackfillNotesIntentPreservesRetriage(t *testing.
 	}
 	if rec.ManualOverride {
 		t.Fatalf("expected notes-only patch NOT to set ManualOverride=true on #81001")
+	}
+}
+
+func TestMixedRelationDecisionRequiresNewEndpoint(t *testing.T) {
+	// An older server accepts notes but ignores fields it does not recognize.
+	var legacyWrites int
+	legacy := http.NewServeMux()
+	legacy.HandleFunc("POST /api/triage/decisions", func(w http.ResponseWriter, r *http.Request) { legacyWrites++; fmt.Fprint(w, "{}") })
+	srv := httptest.NewServer(legacy)
+	defer srv.Close()
+	rc, err := newRemoteClient(remoteConfig{BaseURL: srv.URL}, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := syncer.BatchTriageExecuteRequest{Decisions: model.BatchTriageDecisions{Notes: map[string]model.NotePatchRequest{"100": {En: "Separate issue", ZhCN: "独立问题"}}, IssueRelations: []model.IssueRelation{{Key: "shared", Issues: []int{100, 101}, Reason: "Independent triggers"}}}}
+	if _, err := rc.postTriageDecisions(context.Background(), req); err == nil || legacyWrites != 0 {
+		t.Fatalf("mixed batch reached legacy handler: requests=%d err=%v", legacyWrites, err)
+	}
+	st, err := store.Open(filepath.Join(t.TempDir(), "workbench.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	seed := model.Dataset{Records: []model.IssueRecord{{Number: 100, Title: "first"}, {Number: 101, Title: "second"}}}
+	if err := st.IngestSyncedDataset(seed, nil); err != nil {
+		t.Fatal(err)
+	}
+	current := httptest.NewServer(server.New(st, syncer.New(st), server.Options{AuthToken: "test-token"}).Handler())
+	defer current.Close()
+	currentClient, err := newRemoteClient(remoteConfig{BaseURL: current.URL, Token: "test-token"}, 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := currentClient.postTriageDecisions(context.Background(), req)
+	if err != nil || intFromAny(result["issue_relations_written"]) != 1 {
+		t.Fatalf("current server: %v, %v", result, err)
+	}
+	ds, err := st.BuildDataset(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range ds.Records {
+		if len(r.IssueRelations) != 1 || (r.Number == 100 && (r.Note == nil || r.Note.En != "Separate issue")) {
+			t.Fatalf("incomplete mixed batch on #%d: %+v", r.Number, r)
+		}
+	}
+
+	var buf bytes.Buffer
+	if err := exportRelations([]string{"--remote", current.URL, "--token", "test-token", "101,999"}, &buf); err != nil {
+		t.Fatal(err)
+	}
+	var review store.RelationReview
+	if err := json.Unmarshal(buf.Bytes(), &review); err != nil {
+		t.Fatal(err)
+	}
+	if len(review.Groups) != 1 || len(review.Decisions.ExpectedVersions) != 2 || len(review.Decisions.ExpectedAbsentIssues) != 1 || review.Decisions.ExpectedAbsentIssues[0] != 999 {
+		t.Fatalf("remote relation export: %+v", review)
+	}
+	group := review.Groups[0]
+	group.Issues = append(group.Issues, 999)
+	review.Decisions.IssueRelations = []model.IssueRelation{group}
+	// Submit the full export, as a user editing its decisions_template would.
+	raw, err := json.Marshal(review)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var applied bytes.Buffer
+	err = executeTriage([]string{"--remote", current.URL, "--token", "test-token", "--auto-backup=false", "--stdin"}, bytes.NewReader(raw), &applied, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var appliedResult store.BatchTriageResult
+	if err := json.Unmarshal(applied.Bytes(), &appliedResult); err != nil || len(appliedResult.WrittenIssueRelations) != 1 || len(appliedResult.WrittenIssueRelations[0].Issues) != 3 {
+		t.Fatalf("wrapped relation template did not expand the group: %s (%v)", applied.String(), err)
+	}
+
+	req.Decisions.IssueRelations = nil
+	if _, err := rc.postTriageDecisions(context.Background(), req); err != nil || legacyWrites != 1 {
+		t.Fatalf("legacy batch failed: requests=%d err=%v", legacyWrites, err)
+	}
+}
+
+func TestTriageRejectsMixedDecisionsBeforeOpeningStore(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "unopened.db")
+	const actions = `"issue_relations":[{"key":"group","issues":[1,2],"reason":"old evidence"}]`
+	const versions = `"expected_versions":{"1":{"review":2,"notes":3}}`
+	for _, tc := range []struct{ name, outer, inner string }{
+		{"outer action", actions, versions},
+		{"outer versions", versions, actions},
+		{"empty versions opt into CAS", `"expected_versions":{}`, actions},
+		{"outer absence guard", `"expected_absent_issues":[2]`, actions},
+		{"outer timestamp", `"base_exported_at":"2020-01-01T00:00:00Z"`, actions},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mixed := fmt.Sprintf(`{%s,"decisions_template":{%s}}`, tc.outer, tc.inner)
+			err := executeTriage([]string{"--db", path, "--stdin"}, strings.NewReader(mixed), io.Discard, io.Discard)
+			if err == nil || !strings.Contains(err.Error(), "mixed decisions input") {
+				t.Fatalf("mixed input: %v", err)
+			}
+		})
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("database accessed before rejecting input: %v", err)
+	}
+}
+
+func TestRelationExportReturnsWriterError(t *testing.T) {
+	want := errors.New("output full")
+	reader, writer := io.Pipe()
+	defer writer.Close()
+	reader.CloseWithError(want)
+	err := exportRelations([]string{"--db", filepath.Join(t.TempDir(), "review.db"), "--seed-json", "", "1"}, writer)
+	if !errors.Is(err, want) {
+		t.Fatalf("expected writer error, got %v", err)
 	}
 }

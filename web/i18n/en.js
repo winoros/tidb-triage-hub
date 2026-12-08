@@ -58,6 +58,7 @@ SiteI18n.extend("en", {
       "editSteps": "Edit steps",
       "previousStepsDraft": "Draft from the previous review version",
       "saveSteps": "Save reviewed steps",
+      "relatedIssues": "Related issues",
       "storedSteps": "Stored steps",
       "proposedSteps": "Extracted steps",
       "emptySteps": "(empty)",

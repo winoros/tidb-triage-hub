@@ -37,6 +37,7 @@ Usage:
   triage-hub sync-prs [flags]     Refresh open PR statuses (all tracked open PRs or targeted --pr specs)
   triage-hub sync-issues [flags]  Run incremental (or --full) issue + PR sync
   triage-hub pending [flags]      Export pending / re-triage / note-backfill bundle with Rubric & PR clues
+  triage-hub relations [flags] NUM[,NUM...]  Review related groups and member versions across all issue states
   triage-hub triage [flags]       Validate & apply AI/human triage decisions (local SQLite or --remote)
   triage-hub review-steps [flags] NUMBER     Apply a reviewed reproduction decision from JSON on stdin
   triage-hub record-verification [flags]     Save one observed TiDB verification from JSON on stdin
@@ -74,6 +75,8 @@ func dispatchCLI(args []string, stdin io.Reader, stdout, stderr io.Writer) error
 			return executeSyncIssues(args[1:], stdout, stderr)
 		case "pending":
 			return executePending(args[1:], stdout, stderr)
+		case "relations":
+			return exportRelations(args[1:], stdout)
 		case "triage":
 			return executeTriage(args[1:], stdin, stdout, stderr)
 		case "review-steps":
@@ -164,15 +167,16 @@ func openStoreAndSyncerMaybeDryRun(dbPath, seedPath string, fallbackJSON []byte,
 	return st, sy, func() { _ = st.Close() }, nil
 }
 
-func writePrettyJSONTo(w io.Writer, v any) {
+func writePrettyJSONTo(w io.Writer, v any) error {
 	b, err := jsonutil.MarshalPrettyJSON(v)
 	if err != nil {
-		b, _ = json.MarshalIndent(v, "", "  ")
+		return err
 	}
-	_, _ = w.Write(b)
-	if len(b) == 0 || b[len(b)-1] != '\n' {
-		_, _ = fmt.Fprintln(w)
+	n, err := w.Write(b)
+	if err == nil && n != len(b) {
+		return io.ErrShortWrite
 	}
+	return err
 }
 
 func newServeFlagSet() *flag.FlagSet {
@@ -730,16 +734,22 @@ func executeTriage(args []string, stdin io.Reader, stdout, stderr io.Writer) err
 		if err != nil {
 			return fmt.Errorf("read decisions input: %w", err)
 		}
-		if err := json.Unmarshal(raw, &dec); err != nil {
+		// encoding/json allocates the embedded pointer only when a top-level
+		// decision field is present, including an empty expected_versions map.
+		var input struct {
+			*model.BatchTriageDecisions
+			Template *model.BatchTriageDecisions `json:"decisions_template"`
+		}
+		if err := json.Unmarshal(raw, &input); err != nil {
 			return fmt.Errorf("invalid decisions JSON: %w", err)
 		}
-		if len(dec.NewIssues) == 0 && len(dec.ExcludeIssues) == 0 && len(dec.Overrides) == 0 && len(dec.Notes) == 0 && len(dec.AckRetriage) == 0 && len(dec.ManualPRLinks) == 0 {
-			var wrapped struct {
-				DecisionsTemplate *model.BatchTriageDecisions `json:"decisions_template"`
-			}
-			if json.Unmarshal(raw, &wrapped) == nil && wrapped.DecisionsTemplate != nil {
-				dec = *wrapped.DecisionsTemplate
-			}
+		switch {
+		case input.Template != nil && input.BatchTriageDecisions != nil:
+			return errors.New("mixed decisions input: put all actions and preconditions inside decisions_template or submit a standalone decision file")
+		case input.Template != nil:
+			dec = *input.Template
+		case input.BatchTriageDecisions != nil:
+			dec = *input.BatchTriageDecisions
 		}
 	}
 
@@ -1046,4 +1056,47 @@ func reviewSteps(args []string, stdin io.Reader) error {
 	}
 	defer st.Close()
 	return st.ResolveReproductionSteps(number, decision)
+}
+
+func exportRelations(args []string, stdout io.Writer) error {
+	fs := flag.NewFlagSet("relations", flag.ContinueOnError)
+	path := fs.String("db", envOrDefault("TRIAGE_HUB_DB", "data/tidb_triage.db"), "SQLite database path")
+	seed := fs.String("seed-json", "seed/initial_dataset.json", "Initial dataset for an empty local database")
+	rem := bindRemoteFlags(fs)
+	if err := rem.parse(fs, args); err != nil {
+		return err
+	}
+	numbers, err := model.ParseIssueNumCSV(strings.Join(fs.Args(), ","))
+	if err != nil {
+		return err
+	}
+	if len(numbers) == 0 {
+		return errors.New("relations requires at least one issue number")
+	}
+	var result store.RelationReview
+	if rem.enabled() {
+		rc, err := newRemoteClient(*rem, 30*time.Second)
+		if err != nil {
+			return err
+		}
+		err = rc.doJSON(context.Background(), http.MethodGet, "/api/triage/relations", url.Values{"numbers": {joinIntsCSV(numbers)}}, nil, &result)
+		if err != nil {
+			return err
+		}
+	} else {
+		sp, fb := resolveSeedFallback(fs, *seed)
+		st, _, err := openStoreAndSyncerWithFallback(*path, sp, fb)
+		if err != nil {
+			return err
+		}
+		defer st.Close()
+		result, err = st.RelationReview(context.Background(), numbers)
+		if err != nil {
+			return err
+		}
+	}
+	if err := writePrettyJSONTo(stdout, result); err != nil {
+		return fmt.Errorf("write relations export: %w", err)
+	}
+	return nil
 }

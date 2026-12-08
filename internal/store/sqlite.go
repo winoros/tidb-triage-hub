@@ -945,7 +945,7 @@ func (s *Store) IngestSyncedDataset(ds model.Dataset, pending []model.PendingCan
 	return s.ingestDatasetLocked(ds, pending, false)
 }
 
-func (s *Store) ingestDatasetLocked(ds model.Dataset, pending []model.PendingCandidate, replacePRStatus bool) error {
+func (s *Store) ingestDatasetLocked(ds model.Dataset, pending []model.PendingCandidate, fromSeed bool) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -1136,6 +1136,7 @@ ON CONFLICT(repo, number) DO NOTHING`, DefaultRepo, exNum, nowNanoISO); err != n
 			return err
 		}
 		pcClean := pc
+		pcClean.IssueRelations = nil
 		pcClean.SyncWatermark = ""
 		pcClean.Version = nil
 		if err := normalizePendingPRCacheInTx(tx, &pcClean); err != nil {
@@ -1151,7 +1152,10 @@ ON CONFLICT(repo, number) DO NOTHING`, DefaultRepo, exNum, nowNanoISO); err != n
 		}
 	}
 
-	if replacePRStatus {
+	if fromSeed {
+		if err := restoreSeedRelations(tx, ds.Records); err != nil {
+			return err
+		}
 		for _, st := range ds.PRStatus {
 			if _, err := observePRFactInTx(tx, st, true, nil); err != nil {
 				return err
@@ -1163,7 +1167,7 @@ ON CONFLICT(repo, number) DO NOTHING`, DefaultRepo, exNum, nowNanoISO); err != n
 		return err
 	}
 
-	if replacePRStatus && len(ds.BugHistory) > 0 {
+	if fromSeed && len(ds.BugHistory) > 0 {
 		for _, point := range ds.BugHistory {
 			if _, err := tx.Exec("INSERT OR REPLACE INTO bug_history(day,count) VALUES (?,?)", point.Date, point.Count); err != nil {
 				return err
@@ -1171,7 +1175,7 @@ ON CONFLICT(repo, number) DO NOTHING`, DefaultRepo, exNum, nowNanoISO); err != n
 		}
 		return tx.Commit()
 	}
-	if replacePRStatus && ds.SyncMeta.SnapshotUTC != "" {
+	if fromSeed && ds.SyncMeta.SnapshotUTC != "" {
 		if err := recordBugCount(tx, ds.SyncMeta.SnapshotUTC); err != nil {
 			return err
 		}
@@ -1956,7 +1960,12 @@ WHERE p.repo = ? ORDER BY p.number DESC`, DefaultRepo)
 		return nil, err
 	}
 	rows.Close()
+	relations, err := readIssueRelations(q, nil)
+	if err != nil {
+		return nil, err
+	}
 	for i := range out {
+		out[i].IssueRelations = relations[out[i].Number]
 		if err := normalizePendingPRCacheInTx(q, &out[i]); err != nil {
 			return nil, err
 		}
@@ -2318,15 +2327,17 @@ func (s *Store) RecentSyncRuns(limit int) ([]SyncRunRecord, error) {
 }
 
 type BatchTriageResult struct {
-	AcceptedIssues     []int                  `json:"accepted_issues"`
-	ExcludedIssues     []int                  `json:"excluded_issues"`
-	OverriddenIssues   []int                  `json:"overridden_issues"`
-	NotedIssues        []int                  `json:"noted_issues,omitempty"`
-	AcknowledgedIssues []int                  `json:"acknowledged_issues,omitempty"`
-	ManualPRsLinked    int                    `json:"manual_prs_linked,omitempty"`
-	SkippedConflicts   []model.TriageConflict `json:"skipped_conflicts,omitempty"`
-	RemainingPending   int                    `json:"remaining_pending"`
-	RemainingRetriage  int                    `json:"remaining_retriage"`
+	AcceptedIssues        []int                  `json:"accepted_issues"`
+	ExcludedIssues        []int                  `json:"excluded_issues"`
+	OverriddenIssues      []int                  `json:"overridden_issues"`
+	NotedIssues           []int                  `json:"noted_issues,omitempty"`
+	AcknowledgedIssues    []int                  `json:"acknowledged_issues,omitempty"`
+	WrittenIssueRelations []model.IssueRelation  `json:"written_issue_relations,omitempty"`
+	IssueRelationsWritten int                    `json:"issue_relations_written,omitempty"`
+	ManualPRsLinked       int                    `json:"manual_prs_linked,omitempty"`
+	SkippedConflicts      []model.TriageConflict `json:"skipped_conflicts,omitempty"`
+	RemainingPending      int                    `json:"remaining_pending"`
+	RemainingRetriage     int                    `json:"remaining_retriage"`
 }
 
 type BatchApplyOptions struct {
@@ -2491,13 +2502,14 @@ func planBatchDecisions(q sqlExecQuerier, dec model.BatchTriageDecisions, opts B
 		return model.BatchTriageDecisions{}, nil, err
 	}
 	planned := model.BatchTriageDecisions{
-		ExpectedVersions: dec.ExpectedVersions,
-		BaseExportedAt:   dec.BaseExportedAt,
-		NewIssues:        make(map[string]model.TriagePatchRequest),
-		ExcludeIssues:    make(map[string]string),
-		Overrides:        make(map[string]model.TriagePatchRequest),
-		Notes:            make(map[string]model.NotePatchRequest),
-		ManualPRLinks:    make(map[string][]string),
+		ExpectedAbsentIssues: dec.ExpectedAbsentIssues,
+		ExpectedVersions:     dec.ExpectedVersions,
+		BaseExportedAt:       dec.BaseExportedAt,
+		NewIssues:            make(map[string]model.TriagePatchRequest),
+		ExcludeIssues:        make(map[string]string),
+		Overrides:            make(map[string]model.TriagePatchRequest),
+		Notes:                make(map[string]model.NotePatchRequest),
+		ManualPRLinks:        make(map[string][]string),
 	}
 
 	acceptedSet := make(map[int]bool, len(newNums))
@@ -2820,6 +2832,10 @@ func planBatchDecisions(q sqlExecQuerier, dec model.BatchTriageDecisions, opts B
 		planned.AckRetriage = append(planned.AckRetriage, num)
 	}
 
+	planned.IssueRelations, conflicts, err = planIssueRelations(q, dec, conflicts, opts)
+	if err != nil {
+		return model.BatchTriageDecisions{}, nil, err
+	}
 	return planned, conflicts, nil
 }
 
@@ -2959,6 +2975,13 @@ func (s *Store) ApplyBatchTriageDecisionsWithOptions(dec model.BatchTriageDecisi
 		res.NotedIssues = append(res.NotedIssues, num)
 	}
 
+	for _, group := range planned.IssueRelations {
+		if err := writeIssueRelation(tx, group); err != nil {
+			return BatchTriageResult{}, err
+		}
+		res.WrittenIssueRelations = append(res.WrittenIssueRelations, group)
+		res.IssueRelationsWritten++
+	}
 	// 6. Acknowledge retriage
 	if len(planned.AckRetriage) > 0 {
 		acked, err := s.acknowledgeBatchRetriageInTx(tx, planned.AckRetriage, "cli", nowISO)
@@ -3454,6 +3477,20 @@ ORDER BY i.number DESC`, DefaultRepo)
 		return model.Dataset{}, err
 	}
 
+	var visible map[int]bool
+	if !includeWorkbenchFlags {
+		visible = make(map[int]bool, len(records))
+		for _, r := range records {
+			visible[r.Number] = true
+		}
+	}
+	relations, err := readIssueRelations(q, visible)
+	if err != nil {
+		return model.Dataset{}, err
+	}
+	for i := range records {
+		records[i].IssueRelations = relations[records[i].Number]
+	}
 	prMap := make(map[string]model.PRStatus)
 	openPRCnt := 0
 	mainlineOpenPRCnt := 0

@@ -116,18 +116,18 @@ func TestEnrichAndSuggestTriage(t *testing.T) {
 func TestEvaluateRetriageAllSixTriggers(t *testing.T) {
 	// Zero false positives when live matches baseline
 	reasons, _ := EvaluateRetriage(RetriageEvalInput{
-		IssueAuthor:          "reporter",
-		CurrentCat:           "MEDIUM",
-		CurrentSeverity:      "MAJOR",
-		CurrentLabels:        []string{"sig/planner", "type/bug", "severity/major"},
-		CurrentGHSeverity:    "major",
-		CurrentIsCustomer:    false,
-		CurrentPRs:           []model.LinkedPRRef{{Repo: "pingcap/tidb", Num: 100, Label: "#100", State: "OPEN"}},
-		BaselineLabels:       []string{"sig/planner", "type/bug", "severity/major"},
-		BaselineGHSeverity:   "major",
-		BaselineIsCustomer:   false,
-		BaselineOpenPRKeys:   []string{"pingcap/tidb#100"},
-		CommentWatermarkUTC:  "2026-11-10T00:00:00Z",
+		IssueAuthor:         "reporter",
+		CurrentCat:          "MEDIUM",
+		CurrentSeverity:     "MAJOR",
+		CurrentLabels:       []string{"sig/planner", "type/bug", "severity/major"},
+		CurrentGHSeverity:   "major",
+		CurrentIsCustomer:   false,
+		CurrentPRs:          []model.LinkedPRRef{{Repo: "pingcap/tidb", Num: 100, Label: "#100", State: "OPEN"}},
+		BaselineLabels:      []string{"sig/planner", "type/bug", "severity/major"},
+		BaselineGHSeverity:  "major",
+		BaselineIsCustomer:  false,
+		BaselineOpenPRKeys:  []string{"pingcap/tidb#100"},
+		CommentWatermarkUTC: "2026-11-10T00:00:00Z",
 		RecentComments: []model.PendingComment{
 			// Bot comment + slash command after watermark -> MUST NOT trigger
 			{Author: "ti-chi-bot", CreatedAt: "2026-11-11T00:00:00Z", Body: "root cause analysis by bot"},
@@ -140,12 +140,12 @@ func TestEvaluateRetriageAllSixTriggers(t *testing.T) {
 
 	// Trigger all 6 signals simultaneously on state transition
 	reasons6, details6 := EvaluateRetriage(RetriageEvalInput{
-		IssueAuthor:          "reporter",
-		CurrentCat:           "MEDIUM",
-		CurrentSeverity:      "MAJOR",
-		CurrentLabels:        []string{"sig/planner", "type/bug", "type/enhancement", "report/customer", "severity/critical"},
-		CurrentGHSeverity:    "critical",
-		CurrentIsCustomer:    true,
+		IssueAuthor:       "reporter",
+		CurrentCat:        "MEDIUM",
+		CurrentSeverity:   "MAJOR",
+		CurrentLabels:     []string{"sig/planner", "type/bug", "type/enhancement", "report/customer", "severity/critical"},
+		CurrentGHSeverity: "critical",
+		CurrentIsCustomer: true,
 		CurrentPRs: []model.LinkedPRRef{
 			{Repo: "pingcap/tidb", Num: 201, Label: "#201", State: "OPEN"},
 			{Repo: "pingcap/tidb", Num: 202, Label: "#202", State: "MERGED"},
@@ -770,5 +770,34 @@ func TestFetchPendingPRDetailsNullDataCacheFreshnessAndSkipTodoCompanions(t *tes
 	})
 	if len(postMergedReasons) != 1 || postMergedReasons[0] != model.RetriageFixPRMergedOpen {
 		t.Fatalf("expected post-baseline merged PR to trigger fix_pr_merged_still_open, got %v", postMergedReasons)
+	}
+}
+
+func TestRelationGroupsFollowCompletedMemberDecisions(t *testing.T) {
+	todo := model.LocalizedNote{ZhCN: "TODO: 等待审阅", En: "TODO: review"}
+	patch := map[string]model.TriagePatchRequest{"1": {Note: &todo}}
+	notes := map[string]model.NotePatchRequest{"1": {En: todo.En, ZhCN: todo.ZhCN}}
+	links := map[string][]string{"1": {"pingcap/tidb#123"}}
+	for _, tc := range []struct {
+		name       string
+		dec        model.BatchTriageDecisions
+		wantGroups int
+	}{
+		{"new TODO", model.BatchTriageDecisions{NewIssues: patch}, 1},
+		{"override TODO", model.BatchTriageDecisions{Overrides: patch}, 1},
+		{"note TODO", model.BatchTriageDecisions{Notes: notes}, 1},
+		{"note TODO with retained link", model.BatchTriageDecisions{Notes: notes, ManualPRLinks: links}, 2},
+		{"override TODO with retained link", model.BatchTriageDecisions{Overrides: patch, ManualPRLinks: links}, 2},
+		{"new TODO with skipped companion link", model.BatchTriageDecisions{NewIssues: patch, ManualPRLinks: links}, 1},
+		{"note TODO with empty link", model.BatchTriageDecisions{Notes: notes, ManualPRLinks: map[string][]string{"1": {" "}}}, 1},
+		{"explicit exclusion", model.BatchTriageDecisions{NewIssues: patch, ExcludeIssues: map[string]string{"1": "Outside optimizer scope"}}, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.dec.IssueRelations = []model.IssueRelation{{Key: "first", Issues: []int{1, 2}, Reason: "Related independently"}, {Key: "second", Issues: []int{2, 3}, Reason: "Another finding"}}
+			cleaned, _, err := ValidateAndPrepareDecisions(tc.dec, ValidateOptions{SkipTodo: true})
+			if err != nil || len(cleaned.IssueRelations) != tc.wantGroups || cleaned.IssueRelations[tc.wantGroups-1].Key != "second" {
+				t.Fatalf("groups=%+v err=%v", cleaned.IssueRelations, err)
+			}
+		})
 	}
 }

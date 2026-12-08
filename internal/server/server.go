@@ -380,8 +380,10 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/status", s.handleGetStatus)
 	s.mux.HandleFunc("GET /api/state", s.handleGetState)
 	s.mux.HandleFunc("GET /api/dataset.json", s.handleGetDatasetJSON)
+	s.mux.HandleFunc("GET /api/triage/relations", s.handleRelationReview)
 	s.mux.HandleFunc("GET /api/triage/pending", s.handleGetTriagePending)
 	s.mux.HandleFunc("POST /api/triage/verifications", s.handleRecordVerification)
+	s.mux.HandleFunc("POST /api/triage/decisions/v2", s.handlePostTriageDecisions)
 	s.mux.HandleFunc("POST /api/triage/decisions", s.handlePostTriageDecisions)
 	s.mux.HandleFunc("GET /api/admin/backup.db", s.handleGetBackupDB)
 	s.mux.HandleFunc("PATCH /api/issues/{number}/triage", s.handlePatchIssueTriage)
@@ -629,6 +631,27 @@ func (s *Server) handleGetStatus(w http.ResponseWriter, r *http.Request) {
 		out["gh_check_error"] = "GitHub quota check is disabled on read-only server"
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) handleRelationReview(w http.ResponseWriter, r *http.Request) {
+	if !s.guardSameSiteRead(w, r) {
+		return
+	}
+	if _, ok := s.requireTriageSession(w, r); !ok {
+		return
+	}
+	numbers, err := model.ParseIssueNumCSV(r.URL.Query().Get("numbers"))
+	if err != nil || len(numbers) == 0 {
+		writeErr(w, http.StatusBadRequest, fmt.Errorf("relations requires positive issue numbers"))
+		return
+	}
+	result, err := s.store.RelationReview(r.Context(), numbers)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	setAuthVaryNoStoreHeaders(w)
+	writeJSON(w, http.StatusOK, result)
 }
 
 func (s *Server) handleGetTriagePending(w http.ResponseWriter, r *http.Request) {

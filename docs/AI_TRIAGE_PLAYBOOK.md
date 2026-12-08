@@ -166,3 +166,27 @@ After a live triage acceptance and verification recording for a new `pingcap/tid
 
 - **`affects-8.5`**: Add `affects-8.5` (and remove `may-affects-8.5` if present) when a newly accepted bug issue (excluding `ENHANCEMENT` and confirmed duplicates) is verified as `reproduced` on the latest published stable `8.5.x` release and does not already carry `affects-8.5`. Do not add `affects-8.5` on `not_reproduced`, `blocked`, or unverified assumptions, and do not auto-remove `may-affects-8.5` when 8.5 reproduction is negative or blocked.
 - **`fuzz/*`**: When a newly accepted issue's body or comments explicitly state it was discovered by fuzzing / a fuzzer and no `fuzz/*` label is present yet, add the matching existing `pingcap/tidb` label (`fuzz/sqlancer`, `fuzz/shiro`, `fuzz/randomtest`, `fuzz/schrddl`, `fuzz/comp`, or `fuzz/contribution`). Never infer a `fuzz/*` label solely from suspicious SQL or static/AI code audit, and never invent new labels; leave unmatched reports unlabeled and note them for human review.
+
+## Related issues
+
+Use a group to record what connects two or more distinct TiDB issues and why they remain separate. An issue can belong to multiple groups. The same commands work against a bound workbench or a local database.
+
+1. Review the original GitHub reports and the local evidence. Run `./bin/triage-hub relations 73100,73101` to export every group directly touching either number, the full membership of those groups, and each member’s local state, title and root-cause note when available. The command reads one database snapshot. For an `unsynced` number, confirm the number and evidence on GitHub before submitting it. This command does not fetch from GitHub.
+2. The top-level `groups` field contains the existing groups you reviewed. Edit `decisions_template` in the full export, or copy that template to a separate file. Add the group to `issue_relations`, keeping the exact `expected_versions` and `expected_absent_issues`. The following example shows a new group where only the second member is unsynced; substitute the values from your own export.
+
+```json
+{
+  "expected_versions": {"73100": {"review": 7, "notes": 2}},
+  "expected_absent_issues": [73101],
+  "issue_relations": [
+    {"key": "projection-key-remap", "issues": [73100, 73101], "reason": "Both lose key metadata after projection, through different operators that require separate fixes."}
+  ]
+}
+```
+
+3. Run `./bin/triage-hub triage --file decisions.json --dry-run`, then apply the same file. A successful write registers the unsynced member as a reference. It stays outside triage queues until ordinary sync admits it. Pending, active, excluded and archived members keep their existing lifecycle state. A dry run or skipped group creates no identity.
+4. To add #73102 later, run `./bin/triage-hub relations 73101,73102`. Even if #73100 has since closed, the export includes its current review and note versions. Copy the new template, reuse the existing key and reason (revising the reason if needed), and submit the full membership `[73100,73101,73102]`. Query any member afterward to read the group. If combining with a classification batch, keep the original classification guards and merge only compatible expectations; re-review any member whose version or presence changed between exports.
+
+In a versioned batch, either member counter changing, or an unsynced member acquiring a local identity, invalidates that group. With `--skip-conflicts`, independent decisions can still commit. A disjoint group claiming an occupied key reports `key_in_use`; choose a different key after reviewing the existing group. Omitting members of a group being extended is an input error. A timestamp alone cannot guard a relation write. An older remote workbench rejects relation batches at the versioned decisions endpoint.
+
+Report the group key, members and reason from `written_issue_relations`. Count each written group once, including when it accompanies a note or classification update. Skipped groups carry their key in `skipped_conflicts`; a dry run lists proposed writes in `prepared_decisions.issue_relations`. The public dataset exposes only groups whose members are all public records. JSON seed import restores the groups included in the dataset, and a SQLite backup retains all groups.

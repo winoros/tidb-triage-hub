@@ -294,7 +294,12 @@ func (rc *remoteClient) fetchPendingBundle(ctx context.Context, opts syncer.Pend
 
 func (rc *remoteClient) postTriageDecisions(ctx context.Context, req syncer.BatchTriageExecuteRequest) (map[string]any, error) {
 	var out map[string]any
-	if err := rc.doJSON(ctx, http.MethodPost, "/api/triage/decisions", nil, req, &out); err != nil {
+	path := "/api/triage/decisions"
+	// Older servers silently discard unknown decision fields on the original endpoint.
+	if len(req.Decisions.IssueRelations) > 0 {
+		path += "/v2"
+	}
+	if err := rc.doJSON(ctx, http.MethodPost, path, nil, req, &out); err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -438,5 +443,5 @@ func hasCommittedRemoteMutations(out map[string]any) bool {
 			return true
 		}
 	}
-	return intFromAny(out["manual_prs_linked"]) > 0 || intFromAny(out["synced_new_prs"]) > 0
+	return intFromAny(out["issue_relations_written"]) > 0 || intFromAny(out["manual_prs_linked"]) > 0 || intFromAny(out["synced_new_prs"]) > 0
 }

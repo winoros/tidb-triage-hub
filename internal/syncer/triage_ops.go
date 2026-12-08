@@ -163,18 +163,19 @@ func (sy *Syncer) BuildPendingBundle(ctx context.Context, opts PendingBundleOpti
 		}
 
 		type backfillItem struct {
-			Version     *model.ReviewVersion    `json:"version"`
-			Number      int                     `json:"number"`
-			URL         string                  `json:"url"`
-			Title       string                  `json:"title"`
-			IsCanonical bool                    `json:"is_canonical"`
-			IsCustomer  bool                    `json:"is_customer"`
-			Cat         string                  `json:"cat"`
-			Severity    string                  `json:"severity"`
-			Subsystem   string                  `json:"subsystem"`
-			Labels      []string                `json:"labels"`
-			PRs         []model.LinkedPRRef     `json:"prs"`
-			PRDetails   []model.PendingPRDetail `json:"pr_details,omitempty"`
+			IssueRelations []model.IssueRelation   `json:"issue_relations,omitempty"`
+			Version        *model.ReviewVersion    `json:"version"`
+			Number         int                     `json:"number"`
+			URL            string                  `json:"url"`
+			Title          string                  `json:"title"`
+			IsCanonical    bool                    `json:"is_canonical"`
+			IsCustomer     bool                    `json:"is_customer"`
+			Cat            string                  `json:"cat"`
+			Severity       string                  `json:"severity"`
+			Subsystem      string                  `json:"subsystem"`
+			Labels         []string                `json:"labels"`
+			PRs            []model.LinkedPRRef     `json:"prs"`
+			PRDetails      []model.PendingPRDetail `json:"pr_details,omitempty"`
 		}
 		items := make([]backfillItem, 0, len(recs))
 		tmplNotes := make(map[string]model.NotePatchRequest, len(recs))
@@ -184,18 +185,19 @@ func (sy *Syncer) BuildPendingBundle(ctx context.Context, opts PendingBundleOpti
 			syncedPRs := r.PRs
 			dets := r.PRDetails
 			items = append(items, backfillItem{
-				Version:     r.Version,
-				Number:      r.Number,
-				URL:         fmt.Sprintf("https://github.com/pingcap/tidb/issues/%d", r.Number),
-				Title:       r.Title,
-				IsCanonical: r.IsCanonical,
-				IsCustomer:  r.IsCustomer,
-				Cat:         r.Cat,
-				Severity:    r.Severity,
-				Subsystem:   r.Subsystem,
-				Labels:      r.Labels,
-				PRs:         syncedPRs,
-				PRDetails:   dets,
+				IssueRelations: r.IssueRelations,
+				Version:        r.Version,
+				Number:         r.Number,
+				URL:            fmt.Sprintf("https://github.com/pingcap/tidb/issues/%d", r.Number),
+				Title:          r.Title,
+				IsCanonical:    r.IsCanonical,
+				IsCustomer:     r.IsCustomer,
+				Cat:            r.Cat,
+				Severity:       r.Severity,
+				Subsystem:      r.Subsystem,
+				Labels:         r.Labels,
+				PRs:            syncedPRs,
+				PRDetails:      dets,
 			})
 			tmplNotes[strconv.Itoa(r.Number)] = model.NotePatchRequest{
 				ZhCN:              "TODO: 填写中文根因与影响简述",
@@ -377,7 +379,7 @@ func (sy *Syncer) BuildPendingBundle(ctx context.Context, opts PendingBundleOpti
 		"exported_at_utc": exportedAt,
 		"pending_count":   len(pending),
 		"retriage_count":  len(retriageList),
-		"instructions":    "Independently judge `pending_candidates` and `retriage_candidates` against `triage_rubric` for SQL realism/reachability, PR diff, difficulty, and severity; do not trust `decisions_template` pre-fills. Keep `expected_versions` and any pre-filled `expected_version` fields intact and matching so decisions stay bound to the reviewed snapshot. Leave reproduction_steps_conflict pending for human review via review-steps. Resolve classification reasons on each flagged `retriage_candidates` item (`needs_retriage`) via ONE of `overrides` (omit `note` when unchanged; include `note` to update prose while clearing re-triage), `ack_retriage`, or `exclude_issues` (supplemental non-optimizer only; standalone `notes` updates prose without clearing `needs_retriage`). Canonical (`sig/planner` + `type/bug`) issues must NEVER be put in `exclude_issues`. Submit via `./bin/triage-hub triage --file <path>` or `--stdin` (`--dry-run`, `--skip-todo`).",
+		"instructions":    "Independently judge `pending_candidates` and `retriage_candidates` against `triage_rubric` for SQL realism/reachability, PR diff, difficulty, and severity; do not trust `decisions_template` pre-fills. Keep `expected_versions` and any pre-filled `expected_version` fields intact and matching so decisions stay bound to the reviewed snapshot. Leave reproduction_steps_conflict pending for human review via review-steps. Resolve classification reasons on each flagged `retriage_candidates` item (`needs_retriage`) via ONE of `overrides` (omit `note` when unchanged; include `note` to update prose while clearing re-triage), `ack_retriage`, or `exclude_issues` (supplemental non-optimizer only; standalone `notes` updates prose without clearing `needs_retriage`). For related but distinct issues, run `./bin/triage-hub relations` on one group member and any new issue numbers, including archived or unsynced reports. Copy the reviewed member versions and expected_absent_issues into the decision; submit issue_relations with the stable key, full membership and reason. Canonical (`sig/planner` + `type/bug`) issues must NEVER be put in `exclude_issues`. Submit via `./bin/triage-hub triage --file <path>` or `--stdin` (`--dry-run`, `--skip-todo`).",
 		"valid_enums": map[string]any{
 			"cat":       model.ValidCategories,
 			"severity":  model.ValidSeverities,
@@ -412,7 +414,7 @@ func HasActionableDecisions(dec model.BatchTriageDecisions) bool {
 		len(dec.Overrides) > 0 ||
 		len(dec.Notes) > 0 ||
 		len(dec.AckRetriage) > 0 ||
-		len(dec.ManualPRLinks) > 0
+		len(dec.ManualPRLinks) > 0 || len(dec.IssueRelations) > 0
 }
 
 type DryRunBatchResult struct {
@@ -423,6 +425,7 @@ type DryRunBatchResult struct {
 	OverridesCount     int                        `json:"overrides_count"`
 	NotesCount         int                        `json:"notes_count"`
 	AckRetriageCount   int                        `json:"ack_retriage_count"`
+	IssueRelations     int                        `json:"issue_relations,omitempty"`
 	ManualPRLinks      int                        `json:"manual_pr_links"`
 	ValidationWarnings []triage.ValidationWarning `json:"validation_warnings"`
 	PreparedDecisions  model.BatchTriageDecisions `json:"prepared_decisions"`
@@ -442,7 +445,7 @@ func (r BatchTriageExecutionResult) MarshalJSON() ([]byte, error) {
 }
 
 func FormatDryRunBatchResult(planned model.BatchTriageDecisions, dbValidated bool, warnings []triage.ValidationWarning, conflicts []model.TriageConflict) DryRunBatchResult {
-	return DryRunBatchResult{DryRun: true, DBValidated: dbValidated, NewIssuesCount: len(planned.NewIssues), ExcludeCount: len(planned.ExcludeIssues), OverridesCount: len(planned.Overrides), NotesCount: len(planned.Notes), AckRetriageCount: len(planned.AckRetriage), ManualPRLinks: len(planned.ManualPRLinks), ValidationWarnings: warnings, PreparedDecisions: planned, SkippedConflicts: conflicts}
+	return DryRunBatchResult{DryRun: true, DBValidated: dbValidated, NewIssuesCount: len(planned.NewIssues), ExcludeCount: len(planned.ExcludeIssues), OverridesCount: len(planned.Overrides), NotesCount: len(planned.Notes), AckRetriageCount: len(planned.AckRetriage), ManualPRLinks: len(planned.ManualPRLinks), IssueRelations: len(planned.IssueRelations), ValidationWarnings: warnings, PreparedDecisions: planned, SkippedConflicts: conflicts}
 }
 
 type PreparedBatchTriage struct {
