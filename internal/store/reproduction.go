@@ -7,6 +7,19 @@ import (
 	"github.com/winoros/tidb-triage-hub/internal/model"
 )
 
+const effectiveIssueReviewView = `CREATE VIEW IF NOT EXISTS effective_issue_review AS
+SELECT i.repo, i.number, ts.triaged_at, ts.retriage_updated_at,
+  (coalesce(ts.needs_retriage,0) OR ro.number IS NOT NULL) AS needs_retriage,
+  CASE WHEN ro.number IS NULL THEN ts.retriage_reasons_json ELSE
+    json_insert(coalesce(ts.retriage_reasons_json,'[]'),'$[#]','reproduction_steps_conflict') END AS retriage_reasons_json,
+  CASE WHEN ro.number IS NULL THEN ts.retriage_details_json ELSE
+    json_insert(coalesce(ts.retriage_details_json,'[]'),'$[#]',json_object('code','reproduction_steps_conflict',
+      'reproduction_steps',json_object('stored',ro.manual,'proposed',ro.candidate))) END AS retriage_details_json
+FROM issues i
+LEFT JOIN issue_triage_state ts USING(repo,number)
+LEFT JOIN reproduction_overrides ro ON ro.repo=i.repo AND ro.number=i.number
+  AND ro.reviewed=0 AND ro.manual != ro.candidate;`
+
 // Classification acknowledgements only change issue_triage_state. The view
 // adds the current field conflict at read time, including edits made in SQLite.
 func migrateReproductionReview(tx *sql.Tx) error {
@@ -36,18 +49,7 @@ WHEN OLD.manual IS NOT NEW.manual OR OLD.candidate IS NOT NEW.candidate OR OLD.r
 BEGIN
   UPDATE issue_versions SET review_version=review_version+1 WHERE repo=NEW.repo AND number=NEW.number;
 END;
-CREATE VIEW IF NOT EXISTS effective_issue_review AS
-SELECT i.repo, i.number, ts.triaged_at, ts.retriage_updated_at,
-  (coalesce(ts.needs_retriage,0) OR ro.number IS NOT NULL) AS needs_retriage,
-  CASE WHEN ro.number IS NULL THEN ts.retriage_reasons_json ELSE
-    json_insert(coalesce(ts.retriage_reasons_json,'[]'),'$[#]','reproduction_steps_conflict') END AS retriage_reasons_json,
-  CASE WHEN ro.number IS NULL THEN ts.retriage_details_json ELSE
-    json_insert(coalesce(ts.retriage_details_json,'[]'),'$[#]',json_object('code','reproduction_steps_conflict',
-      'reproduction_steps',json_object('stored',ro.manual,'proposed',ro.candidate))) END AS retriage_details_json
-FROM issues i
-LEFT JOIN issue_triage_state ts USING(repo,number)
-LEFT JOIN reproduction_overrides ro ON ro.repo=i.repo AND ro.number=i.number
-  AND ro.reviewed=0 AND ro.manual != ro.candidate;`); err != nil {
+` + effectiveIssueReviewView); err != nil {
 		return err
 	}
 

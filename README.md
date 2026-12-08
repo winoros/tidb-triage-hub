@@ -3,6 +3,7 @@
 `tidb-triage-hub` is a single-binary Go service (`modernc.org/sqlite`) and bilingual (`zh-CN` / `en`) web workbench for triaging TiDB SQL Optimizer issues, tracking dynamic re-triage signals, and monitoring open PR blockers.
 
 - **Domain rules & state model**: [`docs/AI_TRIAGE_PLAYBOOK.md`](docs/AI_TRIAGE_PLAYBOOK.md)
+- **SQLite schema & query guide**: [`docs/DATABASE_GUIDE.md`](docs/DATABASE_GUIDE.md)
 - **Agent triage workflow**: [`.agents/skills/tidb-optimizer-triage/SKILL.md`](.agents/skills/tidb-optimizer-triage/SKILL.md)
 
 ## Quick Start
@@ -48,6 +49,7 @@ SQLite runs in `WAL` mode (`busy_timeout=15000`), so CLI commands can run safely
 | `record-verification` | Append one reviewed TiDB observation from JSON on stdin to the bound workbench | `--remote`, `--token`, `--db` (local test) |
 | `relations` | Review direct groups, all member states and version guards, including archived and unsynced issue numbers | `relations [--db PATH] NUM[,NUM...]` |
 | `backup` | Create a consistent online SQLite snapshot (local or remote) | `--out`, `--remote`, `--token` |
+| `publish-db` | Verify and publish a SQLite snapshot to a rolling GitHub Release | `--repo`, `--tag`, `--dry-run`, `--from-file`, `--remote`, `--token` |
 
 Bind a Git checkout to its deployed workbench once with `triage-hub bind https://your-host`. Run `triage-hub bind` to show the saved URL. All worktrees of the repository share this Git-local setting. The CLI reads URL-specific maintainer tokens from `triage-hub/credentials.json` in the user configuration directory (mode `0600`, JSON object keyed by canonical workbench URL). An explicit `--token` or non-empty `TRIAGE_HUB_TOKEN` overrides the stored credential. For commands other than `serve`, the target precedence is explicit `--remote`, explicit `--db` (local SQLite), `TRIAGE_HUB_URL`, then the repository binding. Unbound projects retain the SQLite default. A bound remote request reports authentication or connection errors directly. To remove the binding, run `git config --local --unset triagehub.workbench`.
 
@@ -79,6 +81,21 @@ Targeted operations:
 ./bin/triage-hub triage --ack-retriage 73063
 ./bin/triage-hub triage --exclude 72985 --reason "Dashboard UI issue"
 ./bin/triage-hub pending --backfill-notes 10 --cat HARD --compact
+```
+
+### Published SQLite Snapshot
+
+The [data-latest release](https://github.com/winoros/tidb-triage-hub/releases/tag/data-latest) links to the current SQLite database, compressed copy, and checksums. Each version contains explicitly selected tables and columns, including the pending queue, complete issue relations and current manual classifications and notes. See the [SQLite guide](docs/DATABASE_GUIDE.md) for scripted downloads and read-only queries.
+
+For local publication, pass a database path with `--db`, or a SQLite `file:` URI with an optional `mode=ro`, `rw`, or `rwc`. The publisher always reads an existing on-disk database. For a detached backup, `--from-file` accepts the literal filename.
+
+```bash
+# Show the active version and its download links
+gh release view data-latest --repo github.com/winoros/tidb-triage-hub --json body --jq '.body'
+
+# Maintainers: pull a fresh backup from the bound workbench, validate it, and update data-latest
+./bin/triage-hub publish-db --dry-run
+./bin/triage-hub publish-db
 ```
 
 ## Authentication & Access Control
@@ -160,7 +177,7 @@ See [`docs/AI_TRIAGE_PLAYBOOK.md`](docs/AI_TRIAGE_PLAYBOOK.md#6-state--version-m
 
 | Path | Description |
 | :--- | :--- |
-| `cmd/triage-hub/` | CLI and HTTP server entrypoint (`serve`, `status`, `sync-issues`, `sync-prs`, `pending`, `triage`, `backup`) |
+| `cmd/triage-hub/` | CLI and HTTP server entrypoint (`serve`, `status`, `sync-issues`, `sync-prs`, `pending`, `triage`, `backup`, `publish-db`) |
 | `internal/ghgql/` | GitHub GraphQL client (`GH_TOKEN`/`GITHUB_TOKEN` HTTP runner with `gh api graphql` fallback), retries, and quota tracking |
 | `internal/issuesync/` | Issue/PR discovery engine, search window bisection, cross-repo PR reverse index, and scope matching |
 | `internal/triage/` | Embedded triage rubric, PR file enrichment, clue extraction, heuristics, re-triage evaluator, and note validator |
@@ -171,7 +188,7 @@ See [`docs/AI_TRIAGE_PLAYBOOK.md`](docs/AI_TRIAGE_PLAYBOOK.md#6-state--version-m
 | `internal/model/` | Domain types, review version protocol, and PR fact projections |
 | `web/` | Bilingual (`zh-CN` / `en`) frontend (`index.html`, `i18n/`) and state concurrency tests |
 | `seed/` | Initial dataset snapshot (`initial_dataset.json`) loaded when starting with an empty database |
-| `docs/` | Domain rules, classification taxonomy, and state lifecycle reference (`AI_TRIAGE_PLAYBOOK.md`) |
+| `docs/` | Domain rules (`AI_TRIAGE_PLAYBOOK.md`) and SQLite schema/query guide (`DATABASE_GUIDE.md`) |
 | `.agents/skills/` | Agent triage workflow (`tidb-optimizer-triage/SKILL.md`) |
 
 The SQLite table `issue_verifications` keeps one observed TiDB execution or environment blocker per issue scenario and attempt. See [TiDB execution during bug triage](docs/AI_TRIAGE_PLAYBOOK.md#tidb-execution-during-bug-triage) for the run, reduction, recording and offline lookup workflow.

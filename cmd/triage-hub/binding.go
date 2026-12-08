@@ -85,6 +85,10 @@ func (c *remoteConfig) parse(fs *flag.FlagSet, args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
+	return c.resolve(fs)
+}
+
+func (c *remoteConfig) resolve(fs *flag.FlagSet) error {
 	if !isFlagExplicit(fs, "remote") {
 		if isFlagExplicit(fs, "db") {
 			c.BaseURL = ""

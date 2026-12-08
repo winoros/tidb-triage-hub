@@ -3,7 +3,6 @@ package store
 import (
 	"database/sql"
 	"fmt"
-	"net/url"
 	"strings"
 
 	"github.com/winoros/tidb-triage-hub/internal/model"
@@ -11,12 +10,21 @@ import (
 
 const schemaVersion = 9
 
-func uriMode(raw string) string {
-	u, err := url.Parse(raw)
-	if err != nil {
-		return ""
+// Public snapshots have their own schema sequence. Its high prefix also makes
+// older workbench binaries reject these files as newer than their schema.
+const publicSnapshotVersion = 0x54530001
+
+func checkStoreVersion(version int, readOnly bool) error {
+	if version == publicSnapshotVersion {
+		if readOnly {
+			return nil
+		}
+		return fmt.Errorf("public snapshot requires a read-only SQLite URI (mode=ro)")
 	}
-	return u.Query().Get("mode")
+	if version > schemaVersion {
+		return fmt.Errorf("database schema %d is newer than supported schema %d", version, schemaVersion)
+	}
+	return nil
 }
 
 // Opening an up-to-date database is read-only. Repairs and trigger replacement
@@ -26,11 +34,11 @@ func (s *Store) ensureSchema(readOnly bool) error {
 	if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		return err
 	}
-	if version == schemaVersion {
-		return nil
+	if err := checkStoreVersion(version, readOnly); err != nil {
+		return err
 	}
-	if version > schemaVersion {
-		return fmt.Errorf("database schema %d is newer than supported schema %d", version, schemaVersion)
+	if version == schemaVersion || version == publicSnapshotVersion {
+		return nil
 	}
 	if readOnly {
 		return fmt.Errorf("database schema upgrade required; open it writable once before using mode=ro")

@@ -32,10 +32,14 @@ type WorkbenchSnapshot struct {
 // LoadWorkbenchSnapshot prevents a response from mixing an old dataset with
 // new inbox queues when another process commits between the individual reads.
 func (s *Store) LoadWorkbenchSnapshot() (WorkbenchSnapshot, error) {
+	return s.loadWorkbenchSnapshot(context.Background())
+}
+
+func (s *Store) loadWorkbenchSnapshot(ctx context.Context) (WorkbenchSnapshot, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var out WorkbenchSnapshot
-	tx, err := s.beginReviewRead()
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return out, err
 	}

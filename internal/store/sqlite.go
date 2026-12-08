@@ -9,6 +9,8 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -19,6 +21,7 @@ import (
 	sqlite3 "modernc.org/sqlite/lib"
 
 	"github.com/winoros/tidb-triage-hub/internal/issuesync"
+	"github.com/winoros/tidb-triage-hub/internal/localpath"
 	"github.com/winoros/tidb-triage-hub/internal/model"
 	"github.com/winoros/tidb-triage-hub/internal/prstatus"
 	"github.com/winoros/tidb-triage-hub/internal/triage"
@@ -48,15 +51,18 @@ type Store struct {
 	readOnly bool
 }
 
+// SQLiteFileURI builds a SQLite file: URI for an absolute filesystem path.
+func SQLiteFileURI(absPath string, rawQuery string) string {
+	return sqliteFileURI(absPath, rawQuery)
+}
+
 func sqliteFileURI(absPath string, rawQuery string) string {
 	slashPath := filepath.ToSlash(absPath)
-	omitHost := strings.HasPrefix(slashPath, "/")
-	if !omitHost {
+	if !strings.HasPrefix(slashPath, "/") {
 		slashPath = "/" + slashPath
 	}
 	u := url.URL{
 		Scheme:   "file",
-		OmitHost: omitHost,
 		Path:     slashPath,
 		RawQuery: rawQuery,
 	}
@@ -73,7 +79,6 @@ func resolveMainDBFilePath(db *sql.DB) string {
 		var seq int
 		var name, file string
 		if err := rows.Scan(&seq, &name, &file); err == nil && name == "main" {
-			file = strings.TrimSpace(file)
 			if file == "" {
 				return ""
 			}
@@ -86,43 +91,62 @@ func resolveMainDBFilePath(db *sql.DB) string {
 	return ""
 }
 
-// ResolveLocalDBPath extracts the canonical local filesystem path from either a plain file path
+// SQLite decodes %HH in URI filenames and leaves other percent signs literal.
+var sqlitePathEscape = regexp.MustCompile(`%[0-9a-fA-F]{2}`)
+
+// ResolveLocalDBPath extracts the absolute local filesystem path from either a plain file path
 // or a `file:` SQLite URI, returning "" for empty, `:memory:`, or `mode=memory` specifications.
 func ResolveLocalDBPath(raw string) string {
-	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" || trimmed == ":memory:" {
+	path, _, err := localDBSource(raw)
+	if err != nil || path == "" {
 		return ""
 	}
-	if strings.HasPrefix(trimmed, "file:") {
-		if strings.HasPrefix(trimmed, "file::memory:") {
-			return ""
-		}
-		u, err := url.Parse(trimmed)
-		if err != nil {
-			return ""
-		}
-		if strings.EqualFold(u.Query().Get("mode"), "memory") {
-			return ""
-		}
-		rawPath := u.Path
-		if rawPath == "" {
-			rawPath = u.Opaque
-			if qIdx := strings.IndexByte(rawPath, '?'); qIdx >= 0 {
-				rawPath = rawPath[:qIdx]
-			}
-		}
-		if rawPath == "" || rawPath == ":memory:" {
-			return ""
-		}
-		if p, aErr := filepath.Abs(filepath.FromSlash(rawPath)); aErr == nil {
-			return p
-		}
+	abs, err := localpath.Abs(path)
+	if err != nil {
 		return ""
 	}
-	if p, err := filepath.Abs(trimmed); err == nil {
-		return p
+	return abs
+}
+
+// Interpret the filename once for Open, path lookup, and snapshot export.
+// SQLite accepts literal percent signs in both relative and absolute filenames.
+func localDBSource(raw string) (string, url.Values, error) {
+	uri, ok := strings.CutPrefix(raw, "file:")
+	if !ok {
+		if raw == ":memory:" {
+			return "", nil, nil
+		}
+		return raw, nil, nil
 	}
-	return ""
+	if rest, ok := strings.CutPrefix(uri, "//"); ok {
+		authority, _, _ := strings.Cut(rest, "/")
+		if authority != "" && authority != "localhost" {
+			return "", nil, fmt.Errorf("unsupported SQLite URI authority %q", authority)
+		}
+		uri = rest[len(authority):]
+	}
+	uri, _, _ = strings.Cut(uri, "#")
+	name, rawQuery, _ := strings.Cut(uri, "?")
+	query, err := url.ParseQuery(rawQuery)
+	if err != nil {
+		return "", nil, fmt.Errorf("invalid SQLite URI query: %w", err)
+	}
+	name = sqlitePathEscape.ReplaceAllStringFunc(name, func(escape string) string {
+		decoded, _ := url.PathUnescape(escape)
+		return decoded
+	})
+	name, _, _ = strings.Cut(name, "\x00")
+	if name == ":memory:" || strings.EqualFold(query.Get("mode"), "memory") {
+		return "", query, nil
+	}
+	// The Windows VFS interprets /C:/... as a drive path; UNC paths retain
+	// both leading separators.
+	if runtime.GOOS == "windows" && strings.HasPrefix(name, "/") {
+		if vol := filepath.VolumeName(name[1:]); len(vol) == 2 && vol[1] == ':' {
+			name = name[1:]
+		}
+	}
+	return filepath.FromSlash(name), query, nil
 }
 
 // RejectDBTargetCollision verifies that `destPath` does not alias `activeDBPath` or its `-wal`/`-shm`
@@ -131,6 +155,9 @@ func RejectDBTargetCollision(destPath, activeDBPath string) error {
 	activeResolved := ResolveLocalDBPath(activeDBPath)
 	if activeResolved == "" {
 		return nil
+	}
+	if canonical, err := filepath.EvalSymlinks(activeResolved); err == nil {
+		activeResolved = canonical
 	}
 	activeExists := false
 	for _, p := range []string{activeResolved, activeResolved + "-wal", activeResolved + "-shm"} {
@@ -151,7 +178,8 @@ func RejectDBTargetCollision(destPath, activeDBPath string) error {
 			return err
 		}
 	}
-	destParentInfo, destParentErr := os.Stat(filepath.Dir(destAbs))
+	destParent, _ := filepath.Split(destAbs)
+	destParentInfo, destParentErr := os.Stat(destParent)
 	destInfo, destStatErr := os.Stat(destAbs)
 
 	for _, protected := range []string{activeResolved, activeResolved + "-wal", activeResolved + "-shm"} {
@@ -191,42 +219,87 @@ func appendMissingURIQueryParam(rawURI, key, val string) string {
 	return base + "?" + query + "&" + addition
 }
 
+// Check the file selected by SQLite itself before opening it with driver
+// options. Both the default WAL pragma and caller-supplied pragmas can write
+// before sql.Open's first query runs. Keep native URI options (mode, vfs,
+// etc.) so this probe uses the same filename and access semantics.
+func checkWritableStoreFormat(dsn string) error {
+	base, rawQuery, _ := strings.Cut(dsn, "?")
+	params := []string{"_pragma=busy_timeout(15000)"}
+	for param := range strings.SplitSeq(rawQuery, "&") {
+		key, _, _ := strings.Cut(param, "=")
+		key, err := url.QueryUnescape(key)
+		if err != nil {
+			return err
+		}
+		if param != "" && !strings.HasPrefix(key, "_") {
+			params = append(params, param)
+		}
+	}
+	probe, err := sql.Open("sqlite", base+"?"+strings.Join(params, "&"))
+	if err != nil {
+		return err
+	}
+	defer probe.Close()
+	var version int
+	if err := probe.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
+		return err
+	}
+	return checkStoreVersion(version, false)
+}
+
 func Open(dbPath string) (*Store, error) {
-	trimmed := strings.TrimSpace(dbPath)
-	if trimmed == "" {
+	if strings.TrimSpace(dbPath) == "" {
 		return nil, fmt.Errorf("sqlite database path is empty")
 	}
 	var (
-		absPath string
-		dsn     string
+		absPath  string
+		dsn      string
+		readOnly bool
 	)
 	switch {
-	case trimmed == ":memory:":
+	case dbPath == ":memory:":
 		dsn = "file::memory:?_pragma=busy_timeout(15000)&_txlock=immediate"
-	case strings.HasPrefix(trimmed, "file:"):
-		absPath = ResolveLocalDBPath(trimmed)
-		if absPath != "" {
-			if err := os.MkdirAll(filepath.Dir(absPath), 0o755); err != nil {
+	case strings.HasPrefix(dbPath, "file:"):
+		// SQLite ignores URI fragments. Drop them before adding driver
+		// parameters, so the format probe and the real connection agree.
+		dbPath, _, _ = strings.Cut(dbPath, "#")
+		path, query, err := localDBSource(dbPath)
+		if err != nil {
+			return nil, err
+		}
+		readOnly = strings.EqualFold(query.Get("mode"), "ro")
+		if path != "" {
+			absPath, err = localpath.Abs(path)
+			if err != nil {
+				return nil, err
+			}
+			parent, _ := filepath.Split(absPath)
+			if err := os.MkdirAll(parent, 0o755); err != nil {
 				return nil, err
 			}
 		}
-		dsn = appendMissingURIQueryParam(trimmed, "_pragma", "busy_timeout(15000)")
-		if absPath != "" {
-			if u, uErr := url.Parse(trimmed); uErr != nil || !strings.EqualFold(u.Query().Get("mode"), "ro") {
-				dsn = appendMissingURIQueryParam(dsn, "_pragma", "journal_mode(WAL)")
-			}
+		dsn = appendMissingURIQueryParam(dbPath, "_pragma", "busy_timeout(15000)")
+		if absPath != "" && !readOnly {
+			dsn = appendMissingURIQueryParam(dsn, "_pragma", "journal_mode(WAL)")
 		}
 		dsn = appendMissingURIQueryParam(dsn, "_txlock", "immediate")
 	default:
-		p, err := filepath.Abs(trimmed)
+		p, err := localpath.Abs(dbPath)
 		if err != nil {
 			return nil, err
 		}
 		absPath = p
-		if err := os.MkdirAll(filepath.Dir(absPath), 0o755); err != nil {
+		parent, _ := filepath.Split(absPath)
+		if err := os.MkdirAll(parent, 0o755); err != nil {
 			return nil, err
 		}
 		dsn = sqliteFileURI(absPath, "_pragma=busy_timeout(15000)&_pragma=journal_mode(WAL)&_txlock=immediate")
+	}
+	if !readOnly {
+		if err := checkWritableStoreFormat(dsn); err != nil {
+			return nil, err
+		}
 	}
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
@@ -234,7 +307,7 @@ func Open(dbPath string) (*Store, error) {
 	}
 	db.SetMaxOpenConns(1)
 	_, _ = db.Exec(`PRAGMA busy_timeout = 15000`)
-	s := &Store{db: db, dbPath: absPath, readOnly: strings.HasPrefix(trimmed, "file:") && strings.EqualFold(uriMode(trimmed), "ro")}
+	s := &Store{db: db, dbPath: absPath, readOnly: readOnly}
 	if err := s.ensureSchema(s.readOnly); err != nil {
 		_ = db.Close()
 		return nil, err

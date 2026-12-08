@@ -160,6 +160,17 @@ Report backfill, re-triage, and quick exclude runs below following [Section 3](#
   ./bin/triage-hub backup
   ```
 
+- **Publish SQLite snapshot to GitHub Releases** (**human-triggered only** — run only when the user asks to publish the DB): pulls a fresh backup from the bound workbench, builds and verifies a public SQLite database from allowlisted tables and columns, and uploads `tidb_triage.db`, `tidb_triage.db.gz`, and `SHA256SUMS` to a versioned release. Once GitHub reports matching asset digests, it updates the `data-latest` release notes with the download links:
+
+  ```bash
+  ./bin/triage-hub publish-db --dry-run   # optional preview without touching GitHub
+  ./bin/triage-hub publish-db             # publish/update rolling data-latest release
+  ```
+
+  If the version or rolling tag already has a draft, the command stops. An interrupted publication can leave a draft for maintainer inspection.
+
+  Report the `release_url`, `action` (`created` / `updated`), `watermarks`, `counts`, and asset SHA-256 checksums from the JSON output.
+
 - **Backfill root-cause notes** for active real bugs missing `zh-CN` or `en`. Exports compact metadata without issue `body`, `recent_comments`, or partial note text, and enriches missing PR details when the returned batch has `<= 30` issues. Submitting `notes` requires both locales (replacing any partial note) without changing classification or `needs_retriage`:
 
   ```bash

@@ -42,6 +42,7 @@ Usage:
   triage-hub review-steps [flags] NUMBER     Apply a reviewed reproduction decision from JSON on stdin
   triage-hub record-verification [flags]     Save one observed TiDB verification from JSON on stdin
   triage-hub backup [flags]       Create an online SQLite backup snapshot (from --remote or local --db)
+  triage-hub publish-db [flags]   Publish a verified SQLite snapshot to a rolling GitHub Release (default: data-latest)
 
 Remote / Auth Environment Variables:
   TRIAGE_HUB_URL                    Remote server base URL with explicit http:// or https:// scheme
@@ -85,6 +86,8 @@ func dispatchCLI(args []string, stdin io.Reader, stdout, stderr io.Writer) error
 			return recordVerification(args[1:], stdin, stdout)
 		case "backup":
 			return executeBackup(args[1:], stdout)
+		case "publish-db":
+			return executePublishDB(args[1:], stdout)
 		case "help", "-h", "--help":
 			fmt.Fprint(stderr, rootUsage)
 			fmt.Fprintln(stderr, "\nDefault `serve` flags:")
@@ -132,6 +135,10 @@ func openStoreAndSyncerWithFallback(dbPath, seedPath string, fallbackJSON []byte
 	st, err := store.Open(dbPath)
 	if err != nil {
 		return nil, nil, fmt.Errorf("open sqlite db: %w", err)
+	}
+	// A read-only snapshot can legitimately contain an empty workbench.
+	if st.ReadOnly() {
+		return st, syncer.New(st), nil
 	}
 	seeded, err := st.BootstrapIfEmptyWithFallback(seedPath, fallbackJSON)
 	if err != nil {
