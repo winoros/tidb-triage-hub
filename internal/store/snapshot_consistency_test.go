@@ -101,7 +101,7 @@ func TestWorkbenchRevisionOrdersCommitsAcrossConnectionsAndReopen(t *testing.T) 
 	if err := writer.ExcludeExistingIssue(100, "test", false); err != nil {
 		t.Fatal(err)
 	}
-	ds, err := buildDatasetFrom(tx, true)
+	ds, err := tx.buildDataset(true)
 	if err != nil {
 		t.Fatal(err)
 	}

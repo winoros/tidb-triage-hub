@@ -274,7 +274,7 @@ func TestReviewReadSnapshotStaysConsistentAcrossConcurrentCommit(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer tx.Rollback()
-	before, err := listRetriageCandidatesFrom(tx, false, []int{100})
+	before, err := tx.listRetriageCandidates(false, []int{100})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -293,7 +293,7 @@ func TestReviewReadSnapshotStaysConsistentAcrossConcurrentCommit(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("read snapshot blocked a WAL writer")
 	}
-	after, err := listRetriageCandidatesFrom(tx, false, []int{100})
+	after, err := tx.listRetriageCandidates(false, []int{100})
 	if err != nil {
 		t.Fatal(err)
 	}

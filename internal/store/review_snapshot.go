@@ -10,8 +10,37 @@ import (
 
 // Read-only transactions use deferred BEGIN with this driver, allowing WAL
 // writers to commit while all snapshot queries retain the same read version.
-func (s *Store) beginReviewRead() (*sql.Tx, error) {
-	return s.db.BeginTx(context.Background(), &sql.TxOptions{ReadOnly: true})
+func (s *Store) beginReviewRead() (*snapshotReader, error) {
+	return s.beginReviewReadContext(context.Background())
+}
+
+func (s *Store) beginReviewReadContext(ctx context.Context) (*snapshotReader, error) {
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	return &snapshotReader{Tx: tx}, nil
+}
+
+// A reader belongs to one transaction. Maintainer views built from it share
+// their relation index. Public views include a group only when every member is visible.
+type snapshotReader struct {
+	*sql.Tx
+	relations map[int][]model.IssueRelation
+}
+
+func (q *snapshotReader) issueRelations(visible map[int]bool) (map[int][]model.IssueRelation, error) {
+	if visible != nil {
+		return readIssueRelations(q.Tx, visible)
+	}
+	if q.relations == nil {
+		relations, err := readIssueRelations(q.Tx, nil)
+		if err != nil {
+			return nil, err
+		}
+		q.relations = relations
+	}
+	return q.relations, nil
 }
 
 // ReviewSnapshot binds every returned candidate to the version of the facts
@@ -39,7 +68,7 @@ func (s *Store) loadWorkbenchSnapshot(ctx context.Context) (WorkbenchSnapshot, e
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var out WorkbenchSnapshot
-	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	tx, err := s.beginReviewReadContext(ctx)
 	if err != nil {
 		return out, err
 	}
@@ -47,13 +76,13 @@ func (s *Store) loadWorkbenchSnapshot(ctx context.Context) (WorkbenchSnapshot, e
 	if err = tx.QueryRow(`SELECT revision FROM workbench_revision WHERE id=1`).Scan(&out.Revision); err != nil {
 		return out, err
 	}
-	if out.Dataset, err = buildDatasetFrom(tx, true); err != nil {
+	if out.Dataset, err = tx.buildDataset(true); err != nil {
 		return out, err
 	}
-	if out.PendingCandidates, err = listPendingCandidatesFrom(tx); err != nil {
+	if out.PendingCandidates, err = tx.listPendingCandidates(); err != nil {
 		return out, err
 	}
-	out.ExcludedIssues, err = listExcludedIssuesFrom(tx)
+	out.ExcludedIssues, err = tx.listExcludedIssues()
 	return out, err
 }
 
@@ -69,13 +98,13 @@ func (s *Store) LoadReviewSnapshot(includePending, includeRetriage bool, retriag
 	}
 	defer tx.Rollback()
 	if includePending {
-		snapshot.Pending, err = listPendingCandidatesFrom(tx)
+		snapshot.Pending, err = tx.listPendingCandidates()
 		if err != nil {
 			return ReviewSnapshot{}, err
 		}
 	}
 	if includeRetriage {
-		snapshot.Retriage, err = listRetriageCandidatesFrom(tx, len(retriageNumbers) == 0, retriageNumbers)
+		snapshot.Retriage, err = tx.listRetriageCandidates(len(retriageNumbers) == 0, retriageNumbers)
 		if err != nil {
 			return ReviewSnapshot{}, err
 		}
