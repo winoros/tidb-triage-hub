@@ -434,6 +434,7 @@ test('login promotes an open Inspect using the new snapshot before keyboard subm
   const { ctx, el, record } = editorHarness();
   ctx.CAN_TRIAGE = false;
   ctx.DATA_HAS_WORKBENCH = false;
+  ctx.DATA[0].issue_relations = [{ key: 'planner', issues: [42, 43], reason: 'Shared projection' }];
   ctx.openEditDrawer(42);
   assert.match(el('editDrawer').titleWhenOpened, /inspectTitle.*42/);
   assert.equal(ctx.editingDraft, null);
@@ -443,6 +444,7 @@ test('login promotes an open Inspect using the new snapshot before keyboard subm
   assert.match(el('inspectSummary').innerHTML, /report.enums.subsystem.logical_rewrite/);
   assert.match(el('inspectSummary').innerHTML, /根因/);
   assert.match(el('inspectSummary').innerHTML, /cause/);
+  assert.match(el('editIssueRelations').innerHTML, /Shared projection/);
   el('authTokenInput').value = 'test-token';
   ctx.apiFetch = async path => path.endsWith('/login') ? {} : {
     session: { permissions: { can_triage: true, can_sync: true }, authenticated: true },
@@ -453,6 +455,7 @@ test('login promotes an open Inspect using the new snapshot before keyboard subm
   assert.equal(ctx.editingDraft.version.review, 9);
   assert.equal(el('edCat').value, 'HARD');
   assert.equal(el('inspectSummary').hidden, true);
+  assert.equal(el('editIssueRelations').hidden, true);
   assert.equal(el('editFormWrap').hidden, false);
   assert.equal(el('saveOverrideBtn').hidden, false);
   ctx.apiFetch = (path, opts) => { ctx.calls.push({ path, payload: JSON.parse(opts.body) }); return new Promise(() => {}); };
@@ -508,12 +511,17 @@ test('snapshot reconciles editor metadata and stale notice without replacing its
   el('edNoteEn').value = 'local changes';
   el('editExcludeZone').open = true;
   el('edExcludeReason').value = 'draft reason';
-  ctx.applyWorkbenchSnapshot({ snapshot_revision: 1, dataset: { records: [{ ...record(42, 8), title: 'updated title' }] }, pending_candidates: [] });
+  const updated = { ...record(42, 8), title: 'updated title',
+    issue_relations: [{ key: 'planner', issues: [42, 44], reason: 'Different projection failures' }] };
+  ctx.applyWorkbenchSnapshot({ snapshot_revision: 1, dataset: { records: [updated] }, pending_candidates: [] });
   assert.equal(ctx.editingDraft.version.review, 1);
   assert.equal(el('edNoteEn').value, 'local changes');
   assert.equal(el('edExcludeReason').value, 'draft reason');
   assert.equal(el('editExcludeZone').open, true);
   assert.match(el('editIssueHeading').innerHTML, /updated title/);
+  assert.equal(el('editIssueRelations').hidden, false);
+  assert.match(el('editIssueRelations').innerHTML, /href="https:\/\/github\.com\/pingcap\/tidb\/issues\/44"/);
+  assert.match(el('editIssueRelations').innerHTML, /Different projection failures/);
   assert.equal(el('editStaleNotice').hidden, false);
 });
 
@@ -830,12 +838,28 @@ test('GitHub sign-in and identity display follow session permissions', () => {
   assert.equal(elements.syncPrsBtn.hidden, true);
 });
 
-test('dropping maintainer access clears relation groups before the public refresh', () => {
-  const rec = { number: 100, issue_relations: [{ issues: [100, 200], reason: 'Pending review' }] };
-  const ctx = { window: { REPORT_DATASET: { records: [rec] } }, sessionEpoch: 1,
-    rebuildDerivedIndexes() {}, appUrl: x => x, fetch: () => new Promise(() => {}) };
-  vm.createContext(ctx);
-  vm.runInContext(sourceFunction('stripWorkbenchFromDataset'), ctx);
+test('an inspector opened during logout refresh shows only publicly visible relations', async () => {
+  const { ctx, el, record } = editorHarness();
+  const response = deferred();
+  const shared = { issues: [42, 43], reason: 'Shared projection' };
+  const privateGroup = { issues: [42, 200], reason: 'Pending review' };
+  ctx.window.REPORT_DATASET.records = [{ ...record(), issue_relations: [shared, privateGroup] }];
+  ctx.rebuildDerivedIndexes = () => { ctx.DATA = ctx.window.REPORT_DATASET.records; };
+  ctx.appUrl = path => path;
+  ctx.fetch = () => response.promise;
+  vm.runInContext(['setDatasetAndRender', 'stripWorkbenchFromDataset'].map(sourceFunction).join('\n'), ctx);
+
   ctx.stripWorkbenchFromDataset();
-  assert.equal(rec.issue_relations, undefined);
+  ctx.CAN_TRIAGE = false;
+  ctx.openEditDrawer(42);
+  assert.equal(el('editIssueRelations').hidden, true);
+  assert.equal(ctx.DATA[0].issue_relations, undefined);
+
+  const publicDataset = { ...ctx.window.REPORT_DATASET, records: [{ ...record(), issue_relations: [shared] }] };
+  response.resolve({ ok: true, json: async () => publicDataset });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(el('editIssueRelations').hidden, false);
+  assert.match(el('editIssueRelations').innerHTML, /Shared projection/);
+  assert.doesNotMatch(el('editIssueRelations').innerHTML, /Pending review|#200/);
+  assert.equal(el('editFormWrap').hidden, true);
 });

@@ -1920,10 +1920,10 @@ func (s *Store) ListPendingCandidates() ([]model.PendingCandidate, error) {
 		return nil, err
 	}
 	defer tx.Rollback()
-	return listPendingCandidatesFrom(tx)
+	return tx.listPendingCandidates()
 }
 
-func listPendingCandidatesFrom(q sqlExecQuerier) ([]model.PendingCandidate, error) {
+func (q *snapshotReader) listPendingCandidates() ([]model.PendingCandidate, error) {
 	rows, err := q.Query(`SELECT p.payload_json, p.updated_at, p.revision, v.review_version, v.note_version, ro.manual
 FROM pending_candidates p JOIN issue_versions v ON p.repo = v.repo AND p.number = v.number
 LEFT JOIN reproduction_overrides ro ON p.repo=ro.repo AND p.number=ro.number
@@ -1960,7 +1960,10 @@ WHERE p.repo = ? ORDER BY p.number DESC`, DefaultRepo)
 		return nil, err
 	}
 	rows.Close()
-	relations, err := readIssueRelations(q, nil)
+	if len(out) == 0 {
+		return out, nil
+	}
+	relations, err := q.issueRelations(nil)
 	if err != nil {
 		return nil, err
 	}
@@ -3269,10 +3272,10 @@ func (s *Store) buildDatasetLocked(includeWorkbenchFlags bool) (model.Dataset, e
 		return model.Dataset{}, err
 	}
 	defer tx.Rollback()
-	return buildDatasetFrom(tx, includeWorkbenchFlags)
+	return tx.buildDataset(includeWorkbenchFlags)
 }
 
-func buildDatasetFrom(q sqlExecQuerier, includeWorkbenchFlags bool) (model.Dataset, error) {
+func (q *snapshotReader) buildDataset(includeWorkbenchFlags bool) (model.Dataset, error) {
 	var syncMeta model.SyncMeta
 	var rawMeta string
 	if err := q.QueryRow(`SELECT val_json FROM kv_meta WHERE key = 'sync_meta'`).Scan(&rawMeta); err == nil {
@@ -3484,7 +3487,7 @@ ORDER BY i.number DESC`, DefaultRepo)
 			visible[r.Number] = true
 		}
 	}
-	relations, err := readIssueRelations(q, visible)
+	relations, err := q.issueRelations(visible)
 	if err != nil {
 		return model.Dataset{}, err
 	}

@@ -86,6 +86,33 @@ func TestOverlappingIssueRelations(t *testing.T) {
 	}
 }
 
+func TestWorkbenchRelationsAcrossQueues(t *testing.T) {
+	st := reviewTestStore(t)
+	group := model.IssueRelation{Key: "projection", Issues: []int{100, 101, 200}, Reason: "Related projection failures"}
+	if _, err := st.ApplyBatchTriageDecisions(model.BatchTriageDecisions{IssueRelations: []model.IssueRelation{group}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.ExcludeExistingIssue(101, "out of scope", false); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := st.LoadWorkbenchSnapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snapshot.Dataset.Records) != 1 || len(snapshot.PendingCandidates) != 1 || len(snapshot.ExcludedIssues) != 1 {
+		t.Fatal("expected one active, one pending and one excluded member")
+	}
+	for _, groups := range [][]model.IssueRelation{
+		snapshot.Dataset.Records[0].IssueRelations,
+		snapshot.PendingCandidates[0].IssueRelations,
+		snapshot.ExcludedIssues[0].IssueRelations,
+	} {
+		if !reflect.DeepEqual(groups, []model.IssueRelation{group}) {
+			t.Fatalf("expected complete group, got %+v", groups)
+		}
+	}
+}
+
 func TestRelationSeedRoundTripAndPublicVisibility(t *testing.T) {
 	st := reviewTestStore(t)
 	groups := []model.IssueRelation{

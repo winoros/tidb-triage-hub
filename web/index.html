@@ -1428,6 +1428,7 @@
       <div class="retriage-banner" id="editRetriageBanner" hidden></div>
       <div class="sug-banner" id="editStaleNotice" hidden><span data-i18n="report.rw.inbox.staleDraft"></span> <button type="button" class="btn" id="editReviewLatestBtn" data-i18n="report.rw.inbox.reviewLatest"></button></div>
       <h3 id="editIssueHeading"></h3>
+      <div id="editIssueRelations" hidden></div>
       <section class="inspect-summary" id="inspectSummary" hidden></section>
       <div class="drawer-meta-card" id="editIssueMetaCard"></div>
       <div id="editFormWrap" style="display:flex;flex-direction:column;gap:12px;">
@@ -2827,6 +2828,7 @@
       .then(function(pubDs) {
         if (!pubDs || dropEpoch !== sessionEpoch || CAN_TRIAGE) return;
         setDatasetAndRender(pubDs, [], false);
+        refreshOpenEditDrawer();
       })
       .catch(function() {});
   }
@@ -3302,7 +3304,7 @@
     wrap.innerHTML = '<dl class="inspect-facts">' +
       fact("catLabel", t("report.enums.cat." + rec.cat)) + fact("sevLabel", t("report.enums.severity." + rec.severity)) +
       fact("subLabel", t("report.enums.subsystem." + rec.subsystem)) +
-      fact("sectionFlags", flags.join(" · ") || "—") + '</dl><h3>' + esc(t("report.rw.drawer.rootCause")) + '</h3>' + notes + formatIssueRelations(rec);
+      fact("sectionFlags", flags.join(" · ") || "—") + '</dl><h3>' + esc(t("report.rw.drawer.rootCause")) + '</h3>' + notes;
   }
 
   function syncOpenEditDrawerSessionUI(resetExcludeDraft) {
@@ -3310,6 +3312,10 @@
     var rec = DATA.find(function(r) { return r.number === editingIssueNum; });
     if (!rec) return;
     var canEdit = canSubmitEditDraft();
+    var relations = document.getElementById("editIssueRelations");
+    var relationHtml = formatIssueRelations(rec);
+    relations.innerHTML = relationHtml;
+    relations.hidden = !relationHtml;
     document.getElementById("editDrawerTitle").textContent = canEdit
       ? t("report.rw.drawer.title", { num: editingIssueNum })
       : t("report.rw.drawer.inspectTitle", { num: editingIssueNum });

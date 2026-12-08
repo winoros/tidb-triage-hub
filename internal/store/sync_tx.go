@@ -1760,10 +1760,10 @@ func (s *Store) ListExcludedIssues() ([]model.ExcludedIssueRecord, error) {
 		return nil, err
 	}
 	defer tx.Rollback()
-	return listExcludedIssuesFrom(tx)
+	return tx.listExcludedIssues()
 }
 
-func listExcludedIssuesFrom(q sqlExecQuerier) ([]model.ExcludedIssueRecord, error) {
+func (q *snapshotReader) listExcludedIssues() ([]model.ExcludedIssueRecord, error) {
 	rows, err := q.Query(`
 SELECT e.number, e.title, e.reason, e.excluded_labels_json, e.source, e.excluded_at, v.review_version, v.note_version
 FROM excluded_issues e JOIN issue_versions v ON e.repo = v.repo AND e.number = v.number
@@ -1774,10 +1774,6 @@ ORDER BY e.excluded_at DESC, e.number DESC`, DefaultRepo)
 	}
 	defer rows.Close()
 
-	relations, err := readIssueRelations(q, nil)
-	if err != nil {
-		return nil, err
-	}
 	out := make([]model.ExcludedIssueRecord, 0)
 	for rows.Next() {
 		var r model.ExcludedIssueRecord
@@ -1786,11 +1782,20 @@ ORDER BY e.excluded_at DESC, e.number DESC`, DefaultRepo)
 		if err := rows.Scan(&r.Number, &r.Title, &r.Reason, &lbsJSON, &r.Source, &r.ExcludedAt, &r.Version.Review, &r.Version.Notes); err != nil {
 			return nil, err
 		}
-		r.IssueRelations = relations[r.Number]
 		_ = json.Unmarshal([]byte(lbsJSON), &r.ExcludedLabels)
 		out = append(out, r)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil || len(out) == 0 {
+		return out, err
+	}
+	relations, err := q.issueRelations(nil)
+	if err != nil {
+		return nil, err
+	}
+	for i := range out {
+		out[i].IssueRelations = relations[out[i].Number]
+	}
+	return out, nil
 }
 
 // RestoreExcludedIssue removes an issue from excluded_issues and queues it into
@@ -1954,11 +1959,11 @@ func (s *Store) ListRetriageCandidates(onlyFlagged bool, specificNums []int) ([]
 		return nil, err
 	}
 	defer tx.Rollback()
-	return listRetriageCandidatesFrom(tx, onlyFlagged, specificNums)
+	return tx.listRetriageCandidates(onlyFlagged, specificNums)
 }
 
-func listRetriageCandidatesFrom(q sqlExecQuerier, onlyFlagged bool, specificNums []int) ([]model.RetriageCandidate, error) {
-	ds, err := buildDatasetFrom(q, true)
+func (q *snapshotReader) listRetriageCandidates(onlyFlagged bool, specificNums []int) ([]model.RetriageCandidate, error) {
+	ds, err := q.buildDataset(true)
 	if err != nil {
 		return nil, err
 	}
@@ -2100,7 +2105,7 @@ func (s *Store) ListBackfillNoteCandidates(limit int, catFilter string) ([]Backf
 		return nil, err
 	}
 	defer tx.Rollback()
-	ds, err := buildDatasetFrom(tx, true)
+	ds, err := tx.buildDataset(true)
 	if err != nil {
 		return nil, err
 	}
