@@ -401,16 +401,23 @@ func ValidateAndPrepareDecisions(
 			delete(skippedTodoMembers, n)
 		}
 	}
-	for _, group := range dec.IssueRelations {
-		skip := false
-		for _, n := range group.Issues {
-			if skippedTodoMembers[n] {
-				skip = true
-				break
+	// Edit batches need both sides of every membership change. Let the
+	// database planner check versions before deciding which groups to defer.
+	if len(skippedTodoMembers) > 0 && dec.HasRelationEdits() {
+		out.DeferredRelationMembers = skippedTodoMembers
+		out.IssueRelations = dec.IssueRelations
+	} else {
+		for _, group := range dec.IssueRelations {
+			skip := false
+			for _, n := range group.Issues {
+				if skippedTodoMembers[n] {
+					skip = true
+					break
+				}
 			}
-		}
-		if !skip {
-			out.IssueRelations = append(out.IssueRelations, group)
+			if !skip {
+				out.IssueRelations = append(out.IssueRelations, group)
+			}
 		}
 	}
 	if opts.StrictNotes && len(warnings) > 0 {

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -308,5 +309,153 @@ func TestRelationConflictsAreScopedToGroup(t *testing.T) {
 	stale.IssueRelations = []model.IssueRelation{{Key: "raced", Issues: []int{400, 500}, Reason: "Original snapshot"}}
 	if _, err := st.ApplyBatchTriageDecisions(stale); !errors.Is(err, ErrBatchConflict) {
 		t.Fatalf("expected absence conflict: %v", err)
+	}
+}
+
+func TestEditIssueRelation(t *testing.T) {
+	st := reviewTestStore(t)
+	review := func(nums ...int) RelationReview {
+		t.Helper()
+		r, err := st.RelationReview(t.Context(), nums)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	original := model.IssueRelation{Key: "g", Issues: []int{100, 101}, Reason: "original"}
+	if _, err := st.ApplyBatchTriageDecisions(model.BatchTriageDecisions{IssueRelations: []model.IssueRelation{original}}); err != nil {
+		t.Fatal(err)
+	}
+	replace := model.IssueRelation{Op: "replace", Key: "g", Issues: []int{101, 200}, Reason: "corrected"}
+	del := model.IssueRelation{Op: "delete", Key: "g"}
+	before := review(100, 200)
+	dec := before.Decisions
+	dec.IssueRelations = []model.IssueRelation{replace}
+	plan, _, err := st.PlanBatchDecisionsWithOptions(dec, BatchApplyOptions{})
+	if err != nil || !reflect.DeepEqual(plan.IssueRelations, dec.IssueRelations) || !reflect.DeepEqual(review(100, 200), before) {
+		t.Fatalf("preview: %+v %v", plan, err)
+	}
+	for _, op := range []model.IssueRelation{replace, del} {
+		bad := review(100, 200).Decisions
+		bad.IssueRelations = []model.IssueRelation{op}
+		delete(bad.ExpectedVersions, "100")
+		if _, err := st.ApplyBatchTriageDecisions(bad); !errors.Is(err, ErrBatchConflict) {
+			t.Fatalf("unguarded removal: %v", err)
+		}
+		stale := before.Decisions.ExpectedVersions["100"]
+		stale.Review++
+		bad.ExpectedVersions["100"] = stale
+		got, err := st.ApplyBatchTriageDecisionsWithOptions(bad, BatchApplyOptions{SkipConflicts: true})
+		if err != nil || len(got.SkippedConflicts) != 1 || got.SkippedConflicts[0].Issue != 100 || got.IssueRelationsWritten != 0 {
+			t.Fatalf("stale removal: %+v %v", got, err)
+		}
+	}
+	if _, err := st.ApplyBatchTriageDecisions(dec); err != nil {
+		t.Fatal(err)
+	}
+	after := review(100, 101, 200)
+	if len(review(100).Groups) != 0 || len(after.Groups) != 1 || after.Groups[0].Op != "" || after.Groups[0].Reason != "corrected" || !slices.Equal(after.Groups[0].Issues, replace.Issues) {
+		t.Fatal(after)
+	}
+	for k, v := range before.Decisions.ExpectedVersions {
+		v.Review++
+		if after.Decisions.ExpectedVersions[k] != v {
+			t.Fatalf("wrong version for #%s: %+v", k, after)
+		}
+	}
+	dec = after.Decisions
+	dec.IssueRelations = []model.IssueRelation{replace}
+	if got, err := st.ApplyBatchTriageDecisions(dec); err != nil || got.IssueRelationsWritten != 0 {
+		t.Fatalf("no-op: %+v %v", got, err)
+	}
+	dec.IssueRelations = []model.IssueRelation{del}
+	if got, err := st.ApplyBatchTriageDecisions(dec); err != nil || !reflect.DeepEqual(got.WrittenIssueRelations, dec.IssueRelations) {
+		t.Fatalf("delete: %+v %v", got, err)
+	}
+	final := review(100, 101, 200)
+	if len(final.Groups) != 0 {
+		t.Fatal(final)
+	}
+	for k, v := range after.Decisions.ExpectedVersions {
+		if k != "100" {
+			v.Review++
+		}
+		if final.Decisions.ExpectedVersions[k] != v {
+			t.Fatalf("wrong version after delete for #%s: %+v", k, final)
+		}
+	}
+	for _, op := range []model.IssueRelation{del, replace} {
+		dec.IssueRelations = []model.IssueRelation{op}
+		if _, err := st.ApplyBatchTriageDecisions(dec); !errors.Is(err, ErrBatchConflict) {
+			t.Fatalf("missing group: %v", err)
+		}
+	}
+}
+
+func TestInvalidRelationEdits(t *testing.T) {
+	st := reviewTestStore(t)
+	review, err := st.RelationReview(t.Context(), []int{100, 101})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, g := range []model.IssueRelation{
+		{Op: "remove", Key: "g", Issues: []int{100, 101}, Reason: "unknown"},
+		{Op: "replace", Key: "g", Issues: []int{100}, Reason: "singleton"},
+		{Op: "delete", Key: "g", Issues: []int{100, 101}},
+		{Op: "delete", Key: "g", Reason: "unexpected"},
+	} {
+		dec := review.Decisions
+		dec.IssueRelations = []model.IssueRelation{g}
+		if _, err := st.ApplyBatchTriageDecisions(dec); !errors.Is(err, ErrInvalidInput) {
+			t.Fatalf("%+v: %v", g, err)
+		}
+	}
+	for _, g := range []model.IssueRelation{
+		{Op: "delete", Key: "g"},
+		{Op: "replace", Key: "g", Issues: []int{100, 101}, Reason: "unguarded"},
+	} {
+		if _, err := st.ApplyBatchTriageDecisions(model.BatchTriageDecisions{IssueRelations: []model.IssueRelation{g}}); !errors.Is(err, ErrInvalidInput) {
+			t.Fatalf("%+v: %v", g, err)
+		}
+	}
+}
+
+func TestRelationEditRollbackAndDependentGroups(t *testing.T) {
+	st := reviewTestStore(t)
+	seed := []model.IssueRelation{
+		{Key: "a", Issues: []int{100, 101}, Reason: "source"},
+		{Key: "b", Issues: []int{101, 200}, Reason: "middle"},
+		{Key: "c", Issues: []int{200, 300}, Reason: "target"},
+	}
+	review := func() RelationReview {
+		t.Helper()
+		r, err := st.RelationReview(t.Context(), []int{100, 101, 200, 300})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	initial := review().Decisions
+	initial.IssueRelations = seed
+	if _, err := st.ApplyBatchTriageDecisions(initial); err != nil {
+		t.Fatal(err)
+	}
+	before := review()
+	dec := before.Decisions
+	dec.IssueRelations = []model.IssueRelation{{Op: "delete", Key: "a"}, {Op: "delete", Key: "b"}, {Op: "delete", Key: "c"}}
+	dec.DeferredRelationMembers = map[int]bool{300: true}
+	result, err := st.ApplyBatchTriageDecisionsWithOptions(dec, BatchApplyOptions{SkipConflicts: true})
+	if err != nil || result.IssueRelationsWritten != 0 || len(result.SkippedConflicts) != 2 || !reflect.DeepEqual(before, review()) {
+		t.Fatalf("transitive skip: %+v %v", result, err)
+	}
+	dec.DeferredRelationMembers = nil
+	if _, err := st.db.Exec(`CREATE TRIGGER fail_relation_delete BEFORE DELETE ON issue_relations WHEN OLD.relation_key='c' BEGIN SELECT RAISE(ABORT,'late delete failed'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.ApplyBatchTriageDecisions(dec); err == nil || !strings.Contains(err.Error(), "late delete failed") {
+		t.Fatalf("expected late SQL failure: %v", err)
+	}
+	if !reflect.DeepEqual(before, review()) {
+		t.Fatal("partial deletion or version change survived rollback")
 	}
 }

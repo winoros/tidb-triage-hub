@@ -562,12 +562,15 @@ func (n *NotePatchRequest) UnmarshalJSON(data []byte) error {
 
 // IssueRelation describes one reviewed relationship among two or more TiDB issues.
 type IssueRelation struct {
+	Op     string `json:"op,omitempty"` // Only used in batch decisions and their results.
 	Key    string `json:"key"`
-	Issues []int  `json:"issues"`
-	Reason string `json:"reason"`
+	Issues []int  `json:"issues,omitempty"`
+	Reason string `json:"reason,omitempty"`
 }
 
 type BatchTriageDecisions struct {
+	// Only the store knows which existing members a replace or delete removes.
+	DeferredRelationMembers map[int]bool `json:"-"`
 	// Only relation writes may register a reviewed issue with no local identity.
 	ExpectedAbsentIssues []int           `json:"expected_absent_issues,omitempty"`
 	IssueRelations       []IssueRelation `json:"issue_relations,omitempty"`

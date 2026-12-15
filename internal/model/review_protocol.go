@@ -1,6 +1,8 @@
 package model
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strconv"
@@ -26,8 +28,64 @@ func normalizeReviewKeys[V any](input map[string]V) (map[string]V, error) {
 	return out, nil
 }
 
-// Normalized returns the canonical representation used by decisions and seed imports.
+// UnmarshalJSON keeps legacy group reads permissive. For explicit edits we
+// must check the original keys before a CLI round trip drops unknown fields
+// (e.g. "issue" on a delete) or conflates null with an omitted field.
+func (group *IssueRelation) UnmarshalJSON(data []byte) error {
+	type plain IssueRelation
+	var decoded plain
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	// Inspect op even if the final value is empty: accepting the last of
+	// two op fields could turn a guarded replacement into a creation.
+	if !bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
+		edit := decoded.Op == "delete" || decoded.Op == "replace"
+		d := json.NewDecoder(bytes.NewReader(data))
+		if _, err := d.Token(); err != nil {
+			return err
+		}
+		seen := map[string]bool{}
+		for d.More() {
+			token, err := d.Token()
+			if err != nil {
+				return err
+			}
+			name := token.(string)
+			if strings.EqualFold(name, "op") {
+				if seen["op"] {
+					return fmt.Errorf("issue_relations: repeated op field")
+				}
+				name = "op"
+			}
+			allowed := name == "key" || name == "op" || (decoded.Op == "replace" && (name == "issues" || name == "reason"))
+			if edit && (!allowed || seen[name]) {
+				return fmt.Errorf("issue_relations %s: unexpected or repeated field %q", decoded.Op, name)
+			}
+			seen[name] = true
+			var value json.RawMessage
+			if err := d.Decode(&value); err != nil {
+				return err
+			}
+		}
+	}
+	*group = IssueRelation(decoded)
+	return nil
+}
+
+func (dec BatchTriageDecisions) HasRelationEdits() bool {
+	return slices.ContainsFunc(dec.IssueRelations, func(g IssueRelation) bool { return g.Op != "" })
+}
+
+// Normalized validates a stored group. Seed imports must never execute edits.
 func (group IssueRelation) Normalized() (IssueRelation, error) {
+	if group.Op != "" {
+		return group, fmt.Errorf("unexpected relation operation %q in stored group", group.Op)
+	}
+	return group.normalizeGroup()
+}
+
+func (group IssueRelation) normalizeGroup() (IssueRelation, error) {
 	group.Key = strings.TrimSpace(group.Key)
 	group.Reason = strings.TrimSpace(group.Reason)
 	if group.Key == "" || group.Reason == "" || len(group.Issues) < 2 {
@@ -41,6 +99,21 @@ func (group IssueRelation) Normalized() (IssueRelation, error) {
 		}
 	}
 	return group, nil
+}
+
+func (group IssueRelation) normalizeDecision() (IssueRelation, error) {
+	switch group.Op {
+	case "delete":
+		group.Key = strings.TrimSpace(group.Key)
+		if group.Key == "" || group.Issues != nil || group.Reason != "" {
+			return group, fmt.Errorf("issue_relations delete requires only op and a nonempty key")
+		}
+		return group, nil
+	case "", "replace":
+		return group.normalizeGroup()
+	default:
+		return group, fmt.Errorf("unknown issue_relations operation %q", group.Op)
+	}
 }
 
 // NormalizeBatchReviewProtocol is the compatibility boundary. Any explicit
@@ -66,7 +139,7 @@ func NormalizeBatchReviewProtocol(dec BatchTriageDecisions) (BatchTriageDecision
 	dec.IssueRelations = slices.Clone(dec.IssueRelations)
 	keys := map[string]bool{}
 	for i, group := range dec.IssueRelations {
-		group, err = group.Normalized()
+		group, err = group.normalizeDecision()
 		if err != nil {
 			return dec, err
 		}
@@ -119,6 +192,11 @@ func NormalizeBatchReviewProtocol(dec BatchTriageDecisions) (BatchTriageDecision
 		dec.ExpectedVersions = map[string]ReviewVersion{}
 	}
 	if dec.ExpectedVersions == nil {
+		for _, group := range dec.IssueRelations {
+			if group.Op != "" {
+				return dec, fmt.Errorf("issue_relations %s requires expected_versions for existing members", group.Op)
+			}
+		}
 		if len(dec.IssueRelations) > 0 && strings.TrimSpace(dec.BaseExportedAt) != "" {
 			return dec, fmt.Errorf("issue_relations requires expected_versions for each member when base_exported_at is supplied")
 		}

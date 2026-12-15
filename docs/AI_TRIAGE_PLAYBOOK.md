@@ -189,4 +189,22 @@ Use a group to record what connects two or more distinct TiDB issues and why the
 
 In a versioned batch, either member counter changing, or an unsynced member acquiring a local identity, invalidates that group. With `--skip-conflicts`, independent decisions can still commit. A disjoint group claiming an occupied key reports `key_in_use`; choose a different key after reviewing the existing group. Omitting members of a group being extended is an input error. A timestamp alone cannot guard a relation write. An older remote workbench rejects relation batches at the versioned decisions endpoint.
 
-Report the group key, members and reason from `written_issue_relations`. Count each written group once, including when it accompanies a note or classification update. Skipped groups carry their key in `skipped_conflicts`; a dry run lists proposed writes in `prepared_decisions.issue_relations`. The public dataset exposes only groups whose members are all public records. JSON seed import restores the groups included in the dataset, and a SQLite backup retains all groups.
+### Correcting a group
+
+Run `relations` on a current member of each affected group and any new numbers. Review the groups, then edit only `decisions_template.issue_relations`. Keep the exported guards for **all** old and new members, including anyone being removed. For example, to remove #73102 from the group above and dissolve a separate group, use the actual keys from your export in this fragment.
+
+```json
+{
+  "issue_relations": [
+    {"op":"replace", "key":"projection-key-remap", "issues":[73100,73101], "reason":"Same projection code, distinct triggers"},
+    {"op":"delete", "key":"obsolete-group"}
+  ]
+}
+```
+
+- Omit `op` to create, expand or revise the reason as before. Use `replace` for the complete desired group with at least two distinct members and a reason. Use `delete` with just the key to dissolve a group. Neither operation changes issue lifecycle states or deletes reference identities.
+- Both edits require an existing group and version guards. A missing group or changed member causes a conflict. Run `triage --file decisions.json --dry-run` before applying. For interdependent edits such as renaming or splitting, pass `--skip-conflicts=false` on both runs so a conflict aborts the whole batch. Remote mode defaults to skipping conflicts. Edits require a server supporting `/api/triage/decisions/v3`.
+- In an edit batch, the database checks versions before deferring groups for `--skip-todo`. A syntax-only preview cannot resolve skipped TODOs against old memberships and requires a database in this case. If a planned change shares members with a skipped group, strict mode aborts and `--skip-conflicts` skips connected changes too. Keep strict mode for interdependent edits because a missing group has no current membership to compare.
+- Check the `op` in the preview and result. A deletion reports only the key and `op`. Query the former members with `relations` to verify the change.
+
+Report the group key, members and reason when present from `written_issue_relations`. Count each written group once, including when it accompanies a note or classification update. Conflict entries carry their key in `skipped_conflicts`. Groups directly deferred by `--skip-todo` have no conflict entry. Compare the input with `prepared_decisions.issue_relations` to see which changes remain in a dry run. The public dataset exposes only groups whose members are all public records. JSON seed import restores the groups included in the dataset, and a SQLite backup retains all groups.

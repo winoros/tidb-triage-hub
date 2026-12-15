@@ -791,7 +791,7 @@ func executeTriage(args []string, stdin io.Reader, stdout, stderr io.Writer) err
 	if err != nil {
 		return fmt.Errorf("triage validation failed: %w", err)
 	}
-	for _, w := range prepared.SyntaxPreview().ValidationWarnings {
+	for _, w := range prepared.ValidationWarnings() {
 		fmt.Fprintf(stderr, "[warn] issue #%d (%s): %s\n", w.Issue, w.Field, w.Message)
 	}
 	if rem.enabled() {
@@ -859,13 +859,16 @@ func executeTriage(args []string, stdin io.Reader, stdout, stderr io.Writer) err
 
 			if len(result.SkippedConflicts) > 0 {
 				for _, c := range result.SkippedConflicts {
-					fmt.Fprintf(stderr, "[conflict-skipped] issue #%d (%s): %s\n", c.Issue, c.Action, c.Message)
+					logSkippedConflict(stderr, c)
 				}
 			}
 			writePrettyJSONTo(stdout, result)
 			return nil
 		}
-		out := prepared.SyntaxPreview()
+		out, err := prepared.SyntaxPreview()
+		if err != nil {
+			return err
+		}
 		writePrettyJSONTo(stdout, out)
 		return nil
 	}
@@ -884,10 +887,18 @@ func executeTriage(args []string, stdin io.Reader, stdout, stderr io.Writer) err
 	res := out.Applied
 
 	for _, c := range res.SkippedConflicts {
-		fmt.Fprintf(stderr, "[conflict-skipped] issue #%d (%s): %s\n", c.Issue, c.Action, c.Message)
+		logSkippedConflict(stderr, c)
 	}
 	writePrettyJSONTo(stdout, res)
 	return nil
+}
+
+func logSkippedConflict(stderr io.Writer, c model.TriageConflict) {
+	if c.Issue == 0 && c.RelationKey != "" {
+		fmt.Fprintf(stderr, "[conflict-skipped] relation %q: %s\n", c.RelationKey, c.Message)
+		return
+	}
+	fmt.Fprintf(stderr, "[conflict-skipped] issue #%d (%s): %s\n", c.Issue, c.Action, c.Message)
 }
 
 func logSkippedConflictsFromMap(stderr io.Writer, out map[string]any) {
@@ -902,7 +913,7 @@ func logSkippedConflictsFromMap(stderr io.Writer, out map[string]any) {
 	var conflicts []model.TriageConflict
 	if json.Unmarshal(b, &conflicts) == nil {
 		for _, c := range conflicts {
-			fmt.Fprintf(stderr, "[conflict-skipped] issue #%d (%s): %s\n", c.Issue, c.Action, c.Message)
+			logSkippedConflict(stderr, c)
 		}
 	}
 }

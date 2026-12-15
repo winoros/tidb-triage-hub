@@ -845,6 +845,53 @@ func TestMixedRelationDecisionRequiresNewEndpoint(t *testing.T) {
 		t.Fatalf("wrapped relation template did not expand the group: %s (%v)", applied.String(), err)
 	}
 
+	legacy.HandleFunc("POST /api/triage/decisions/v2", func(w http.ResponseWriter, r *http.Request) { legacyWrites++; fmt.Fprint(w, "{}") })
+	for _, edit := range []model.IssueRelation{
+		{Op: "replace", Key: "shared", Issues: []int{100, 101}, Reason: "confirmed"},
+		{Op: "delete", Key: "shared"},
+	} {
+		fresh, err := st.RelationReview(t.Context(), []int{100})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fresh.Decisions.IssueRelations = []model.IssueRelation{edit}
+		if _, err := rc.postTriageDecisions(t.Context(), syncer.BatchTriageExecuteRequest{Decisions: fresh.Decisions}); err == nil || legacyWrites != 0 {
+			t.Fatalf("edit reached old server: %v", err)
+		}
+		if edit.Op == "replace" {
+			deferred := fresh.Decisions
+			deferred.Notes = map[string]model.NotePatchRequest{"999": {En: "TODO: check evidence"}}
+			got, err := currentClient.postTriageDecisions(t.Context(), syncer.BatchTriageExecuteRequest{Decisions: deferred, SkipTodo: true})
+			if err != nil || intFromAny(got["issue_relations_written"]) != 0 {
+				t.Fatalf("removed TODO member: %v %v", got, err)
+			}
+		}
+		raw, err := json.Marshal(fresh)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, dry := range []bool{true, false} {
+			var out bytes.Buffer
+			args := []string{"--remote", current.URL, "--token", "test-token", "--auto-backup=false", "--stdin", fmt.Sprintf("--dry-run=%t", dry)}
+			if err := executeTriage(args, bytes.NewReader(raw), &out, io.Discard); err != nil {
+				t.Fatal(err)
+			}
+			var got struct {
+				Prepared model.BatchTriageDecisions `json:"prepared_decisions"`
+				Written  []model.IssueRelation      `json:"written_issue_relations"`
+			}
+			if err := json.Unmarshal(out.Bytes(), &got); err != nil {
+				t.Fatal(err)
+			}
+			groups := got.Written
+			if dry {
+				groups = got.Prepared.IssueRelations
+			}
+			if len(groups) != 1 || groups[0].Op != edit.Op {
+				t.Fatalf("edit result: %s", out.String())
+			}
+		}
+	}
 	req.Decisions.IssueRelations = nil
 	if _, err := rc.postTriageDecisions(context.Background(), req); err != nil || legacyWrites != 1 {
 		t.Fatalf("legacy batch failed: requests=%d err=%v", legacyWrites, err)
@@ -883,5 +930,115 @@ func TestRelationExportReturnsWriterError(t *testing.T) {
 	err := exportRelations([]string{"--db", filepath.Join(t.TempDir(), "review.db"), "--seed-json", "", "1"}, writer)
 	if !errors.Is(err, want) {
 		t.Fatalf("expected writer error, got %v", err)
+	}
+}
+
+func TestRelationEditsWithDeferredMembers(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "review.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	sy := syncer.New(st)
+	a := model.IssueRelation{Key: "a", Issues: []int{1, 2}, Reason: "source"}
+	b := model.IssueRelation{Key: "b", Issues: []int{3, 4}, Reason: "target"}
+	c := model.IssueRelation{Key: "c", Issues: []int{5, 6}, Reason: "independent"}
+	if _, err := st.ApplyBatchTriageDecisions(model.BatchTriageDecisions{IssueRelations: []model.IssueRelation{a, b, c}, ExpectedAbsentIssues: []int{1, 2, 3, 4, 5, 6}}); err != nil {
+		t.Fatal(err)
+	}
+	review := func() store.RelationReview {
+		t.Helper()
+		r, err := st.RelationReview(t.Context(), []int{1, 3, 5})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	merge := review().Decisions
+	merge.Notes = map[string]model.NotePatchRequest{"5": {En: "TODO: review"}}
+	merge.IssueRelations = []model.IssueRelation{{Op: "delete", Key: "a"}, {Op: "replace", Key: "b", Issues: []int{1, 2, 3, 4}, Reason: "merged"}}
+	req := syncer.BatchTriageExecuteRequest{Decisions: merge, SkipTodo: true, DryRun: true}
+	preview, err := sy.ExecuteBatchTriage(t.Context(), req)
+	if err != nil || preview.Preview.IssueRelations != 2 {
+		t.Fatalf("preview: %+v %v", preview, err)
+	}
+	// The target acquires a TODO member between preview and apply.
+	b.Issues = append(b.Issues, 5)
+	concurrent := review().Decisions
+	concurrent.IssueRelations = []model.IssueRelation{b}
+	if _, err := st.ApplyBatchTriageDecisions(concurrent); err != nil {
+		t.Fatal(err)
+	}
+	req.DryRun = false
+	if _, err := sy.ExecuteBatchTriage(t.Context(), req); !errors.Is(err, store.ErrBatchConflict) {
+		t.Fatalf("stale merge: %v", err)
+	}
+	if got := review().Groups; len(got) != 3 {
+		t.Fatalf("lost source: %+v", got)
+	}
+	// Default remote conflict handling should preserve the entire merge,
+	// while still allowing an unrelated write.
+	partial := req
+	partial.SkipConflicts = true
+	partial.Decisions.IssueRelations = append(append([]model.IssueRelation{}, merge.IssueRelations...), model.IssueRelation{Key: "other", Issues: []int{6, 7}, Reason: "independent"})
+	partial.Decisions.ExpectedAbsentIssues = []int{7}
+	result, err := sy.ExecuteBatchTriage(t.Context(), partial)
+	if err != nil || result.Applied.IssueRelationsWritten != 1 || result.Applied.WrittenIssueRelations[0].Key != "other" || len(result.Applied.SkippedConflicts) != 2 || result.Applied.SkippedConflicts[1].RelationKey != "a" {
+		t.Fatalf("partial apply: %+v %v", result, err)
+	}
+	// Even with fresh versions, deferring the target must not remove the source.
+	req.Decisions.ExpectedVersions = review().Decisions.ExpectedVersions
+	if _, err := sy.ExecuteBatchTriage(t.Context(), req); err == nil {
+		t.Fatal("accepted partial merge")
+	}
+	if got := review().Groups; len(got) != 3 {
+		t.Fatalf("partial merge: %+v", got)
+	}
+	// Independent edits may still proceed.
+	req.Decisions.IssueRelations[1] = model.IssueRelation{Op: "delete", Key: "c"}
+	result, err = sy.ExecuteBatchTriage(t.Context(), req)
+	if err != nil || result.Applied.IssueRelationsWritten != 1 || result.Applied.WrittenIssueRelations[0].Key != "a" {
+		t.Fatalf("independent: %+v %v", result, err)
+	}
+}
+
+func TestRelationEditInputSafety(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "missing.db")
+	args := []string{"--db", path, "--stdin", "--dry-run", "--skip-todo"}
+	const guards = `"expected_versions":{"1":{"review":2,"notes":1},"2":{"review":2,"notes":1}}`
+	for _, tc := range []struct{ body, want string }{
+		{`{"expected_versions":{},"issue_relations":[{"op":"delete","key":"g"}]}`, "expected_versions"},
+		{`{` + guards + `,"issue_relations":[{"op":"replace","op":"","key":"g","issues":[1,2],"reason":"r"}]}`, "repeated op"},
+		{`{` + guards + `,"issue_relations":[{"op":"replace","OP":"","key":"g","issues":[1,2],"reason":"r"}]}`, "repeated op"},
+	} {
+		if err := executeTriage(args, strings.NewReader(tc.body), io.Discard, io.Discard); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("unexpected preview for %s: %v", tc.body, err)
+		}
+	}
+	raw := `{` + guards + `,"notes":{"1":{"en":"TODO: review"}},"issue_relations":[{"op":"delete","key":"g"}]}`
+	var out bytes.Buffer
+	if err := executeTriage(args, strings.NewReader(raw), &out, io.Discard); err == nil || out.Len() != 0 {
+		t.Fatalf("unsafe syntax preview: %s (%v)", out.String(), err)
+	}
+	st, err := store.Open(filepath.Join(t.TempDir(), "review.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	srv := httptest.NewServer(server.New(st, syncer.New(st), server.Options{AuthToken: "test-token"}).Handler())
+	defer srv.Close()
+	client, err := newRemoteClient(remoteConfig{BaseURL: srv.URL, Token: "test-token"}, 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, extra := range []string{`"issue":1`, `"issues":null`, `"reason":""`, `"key":"second"`} {
+		body := `{` + guards + `,"issue_relations":[{"op":"delete","key":"g",` + extra + `}]}`
+		if err := executeTriage(args, strings.NewReader(body), io.Discard, io.Discard); err == nil || !strings.Contains(err.Error(), "delete") {
+			t.Errorf("CLI accepted %s: %v", extra, err)
+		}
+		err := client.doJSON(t.Context(), http.MethodPost, "/api/triage/decisions/v3", nil, json.RawMessage(`{"decisions":`+body+`}`), nil)
+		if err == nil || !strings.Contains(err.Error(), "delete") {
+			t.Errorf("HTTP accepted %s: %v", extra, err)
+		}
 	}
 }

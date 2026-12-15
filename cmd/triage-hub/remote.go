@@ -296,7 +296,10 @@ func (rc *remoteClient) postTriageDecisions(ctx context.Context, req syncer.Batc
 	var out map[string]any
 	path := "/api/triage/decisions"
 	// Older servers silently discard unknown decision fields on the original endpoint.
-	if len(req.Decisions.IssueRelations) > 0 {
+	if req.Decisions.HasRelationEdits() {
+		// v2 servers ignore op and could apply a replace as an ordinary write.
+		path += "/v3"
+	} else if len(req.Decisions.IssueRelations) > 0 {
 		path += "/v2"
 	}
 	if err := rc.doJSON(ctx, http.MethodPost, path, nil, req, &out); err != nil {

@@ -97,13 +97,15 @@ func planIssueRelations(q sqlExecQuerier, dec model.BatchTriageDecisions, confli
 		skipped[c.Issue] = true
 	}
 	var planned []model.IssueRelation
+	var blocked []model.IssueRelation
 	for _, g := range dec.IssueRelations {
 		old := byKey[g.Key]
-		conflict, err := checkRelationMembers(q, g, dec, skipped)
+		members := relationMembers(g, old)
+		conflict, err := checkRelationMembers(q, g, old, members, dec, skipped)
 		if err != nil {
 			return nil, nil, err
 		}
-		if conflict == nil && old.Key != "" {
+		if conflict == nil && old.Key != "" && g.Op == "" {
 			// Disjoint memberships indicate two independent creations using one key.
 			if !slices.ContainsFunc(old.Issues, func(n int) bool { return slices.Contains(g.Issues, n) }) {
 				conflict = &model.TriageConflict{Issue: g.Issues[0], Kind: "key_in_use", Message: fmt.Sprintf("relation key %q already belongs to issues %v; choose another key", g.Key, old.Issues)}
@@ -122,18 +124,73 @@ func planIssueRelations(q sqlExecQuerier, dec model.BatchTriageDecisions, confli
 			conflict.Action = "issue_relations"
 			conflict.RelationKey = g.Key
 			conflicts = append(conflicts, *conflict)
+			blocked = append(blocked, g)
+			continue
+		}
+		// A concurrent expansion may have added a deferred issue. Never
+		// let TODO filtering hide a conflict with the reviewed snapshot.
+		if slices.ContainsFunc(members, func(n int) bool { return dec.DeferredRelationMembers[n] }) {
+			blocked = append(blocked, g)
 			continue
 		}
 		if old.Reason != g.Reason || !slices.Equal(old.Issues, g.Issues) {
 			planned = append(planned, g)
 		}
 	}
+	if dec.HasRelationEdits() && len(blocked) > 0 && len(planned) > 0 {
+		return filterDependentRelations(planned, blocked, byKey, conflicts, opts)
+	}
 	return planned, conflicts, nil
 }
 
+// A merge or split can span multiple keys. Follow shared members from
+// skipped groups so input order cannot leave just one side committed.
+func filterDependentRelations(planned, blocked []model.IssueRelation, old map[string]model.IssueRelation, conflicts []model.TriageConflict, opts BatchApplyOptions) ([]model.IssueRelation, []model.TriageConflict, error) {
+	byMember := map[int][]model.IssueRelation{}
+	for _, g := range planned {
+		for _, n := range relationMembers(g, old[g.Key]) {
+			byMember[n] = append(byMember[n], g)
+		}
+	}
+	dependent := map[string]bool{}
+	for len(blocked) > 0 {
+		source := blocked[0]
+		blocked = blocked[1:]
+		for _, n := range relationMembers(source, old[source.Key]) {
+			for _, group := range byMember[n] {
+				key := group.Key
+				if dependent[key] {
+					continue
+				}
+				message := fmt.Sprintf("relation %q shares #%d with skipped relation %q; review both groups together", key, n, source.Key)
+				if !opts.SkipConflicts {
+					return nil, nil, fmt.Errorf("%w: %s", ErrBatchConflict, message)
+				}
+				dependent[key] = true
+				conflicts = append(conflicts, model.TriageConflict{Issue: n, RelationKey: key, Action: "issue_relations", Kind: "related_group_skipped", Message: message})
+				blocked = append(blocked, group)
+			}
+			delete(byMember, n)
+		}
+	}
+	return slices.DeleteFunc(planned, func(g model.IssueRelation) bool { return dependent[g.Key] }), conflicts, nil
+}
+
+func relationMembers(group, old model.IssueRelation) []int {
+	if group.Op == "" {
+		return group.Issues
+	}
+	members := slices.Concat(old.Issues, group.Issues)
+	slices.Sort(members)
+	return slices.Compact(members)
+}
+
 // Compare the reviewed evidence before applying any actions in this batch.
-func checkRelationMembers(q sqlExecQuerier, group model.IssueRelation, dec model.BatchTriageDecisions, skipped map[int]bool) (*model.TriageConflict, error) {
-	for _, n := range group.Issues {
+func checkRelationMembers(q sqlExecQuerier, group, old model.IssueRelation, members []int, dec model.BatchTriageDecisions, skipped map[int]bool) (*model.TriageConflict, error) {
+	if group.Op != "" && old.Key == "" {
+		return &model.TriageConflict{Kind: "relation_missing", Message: fmt.Sprintf("relation %q no longer exists; export and review again", group.Key)}, nil
+	}
+	for _, n := range members {
 		current, err := issueVersion(q, n)
 		absent := slices.Contains(dec.ExpectedAbsentIssues, n)
 		if err != nil {
@@ -143,7 +200,7 @@ func checkRelationMembers(q sqlExecQuerier, group model.IssueRelation, dec model
 			return nil, err
 		}
 		expected, guarded := dec.ExpectedVersions[strconv.Itoa(n)]
-		if absent || skipped[n] || (guarded && expected != current) {
+		if absent || skipped[n] || (group.Op != "" && !guarded) || (guarded && expected != current) {
 			return &model.TriageConflict{Issue: n, Kind: "version_changed", Message: fmt.Sprintf("skipped entire relation %q because issue #%d changed; export and review again", group.Key, n)}, nil
 		}
 	}
@@ -151,6 +208,28 @@ func checkRelationMembers(q sqlExecQuerier, group model.IssueRelation, dec model
 }
 
 func writeIssueRelation(tx *sql.Tx, group model.IssueRelation) error {
+	if group.Op != "" {
+		// Invalidate removed members here. Retained and new members are bumped
+		// once by the normal write below. Keep reference identities for future CAS.
+		members, err := json.Marshal(group.Issues)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`UPDATE issue_versions SET review_version=review_version+1
+   WHERE repo=? AND number IN (
+    SELECT number FROM issue_relation_members WHERE repo=? AND relation_key=?
+    EXCEPT SELECT value FROM json_each(?)
+   )`, DefaultRepo, DefaultRepo, group.Key, string(members)); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`DELETE FROM issue_relation_members WHERE repo=? AND relation_key=?`, DefaultRepo, group.Key); err != nil {
+			return err
+		}
+		if group.Op == "delete" {
+			_, err := tx.Exec(`DELETE FROM issue_relations WHERE repo=? AND relation_key=?`, DefaultRepo, group.Key)
+			return err
+		}
+	}
 	_, err := tx.Exec(`INSERT INTO issue_relations(repo,relation_key,reason) VALUES(?,?,?)
  ON CONFLICT(repo,relation_key) DO UPDATE SET reason=excluded.reason`, DefaultRepo, group.Key, group.Reason)
 	if err != nil {

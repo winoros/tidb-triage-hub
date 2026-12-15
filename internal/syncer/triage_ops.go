@@ -379,7 +379,7 @@ func (sy *Syncer) BuildPendingBundle(ctx context.Context, opts PendingBundleOpti
 		"exported_at_utc": exportedAt,
 		"pending_count":   len(pending),
 		"retriage_count":  len(retriageList),
-		"instructions":    "Independently judge `pending_candidates` and `retriage_candidates` against `triage_rubric` for SQL realism/reachability, PR diff, difficulty, and severity; do not trust `decisions_template` pre-fills. Keep `expected_versions` and any pre-filled `expected_version` fields intact and matching so decisions stay bound to the reviewed snapshot. Leave reproduction_steps_conflict pending for human review via review-steps. Resolve classification reasons on each flagged `retriage_candidates` item (`needs_retriage`) via ONE of `overrides` (omit `note` when unchanged; include `note` to update prose while clearing re-triage), `ack_retriage`, or `exclude_issues` (supplemental non-optimizer only; standalone `notes` updates prose without clearing `needs_retriage`). For related but distinct issues, run `./bin/triage-hub relations` on one group member and any new issue numbers, including archived or unsynced reports. Copy the reviewed member versions and expected_absent_issues into the decision; submit issue_relations with the stable key, full membership and reason. Canonical (`sig/planner` + `type/bug`) issues must NEVER be put in `exclude_issues`. Submit via `./bin/triage-hub triage --file <path>` or `--stdin` (`--dry-run`, `--skip-todo`).",
+		"instructions":    "Independently judge `pending_candidates` and `retriage_candidates` against `triage_rubric` for SQL realism/reachability, PR diff, difficulty, and severity; do not trust `decisions_template` pre-fills. Keep `expected_versions` and any pre-filled `expected_version` fields intact and matching so decisions stay bound to the reviewed snapshot. Leave reproduction_steps_conflict pending for human review via review-steps. Resolve classification reasons on each flagged `retriage_candidates` item (`needs_retriage`) via ONE of `overrides` (omit `note` when unchanged; include `note` to update prose while clearing re-triage), `ack_retriage`, or `exclude_issues` (supplemental non-optimizer only; standalone `notes` updates prose without clearing `needs_retriage`). For related but distinct issues, run `./bin/triage-hub relations` on one group member and any new issue numbers, including archived or unsynced reports. Copy the reviewed member versions and expected_absent_issues into the decision; submit issue_relations with the stable key, full membership and reason. To remove members use op=replace with the full desired group. To dissolve a group use op=delete with just the key. Retain version guards for all removed members. Canonical (`sig/planner` + `type/bug`) issues must NEVER be put in `exclude_issues`. Submit via `./bin/triage-hub triage --file <path>` or `--stdin` (`--dry-run`, `--skip-todo`).",
 		"valid_enums": map[string]any{
 			"cat":       model.ValidCategories,
 			"severity":  model.ValidSeverities,
@@ -444,7 +444,7 @@ func (r BatchTriageExecutionResult) MarshalJSON() ([]byte, error) {
 	return json.Marshal(r.Applied)
 }
 
-func FormatDryRunBatchResult(planned model.BatchTriageDecisions, dbValidated bool, warnings []triage.ValidationWarning, conflicts []model.TriageConflict) DryRunBatchResult {
+func formatDryRunBatchResult(planned model.BatchTriageDecisions, dbValidated bool, warnings []triage.ValidationWarning, conflicts []model.TriageConflict) DryRunBatchResult {
 	return DryRunBatchResult{DryRun: true, DBValidated: dbValidated, NewIssuesCount: len(planned.NewIssues), ExcludeCount: len(planned.ExcludeIssues), OverridesCount: len(planned.Overrides), NotesCount: len(planned.Notes), AckRetriageCount: len(planned.AckRetriage), ManualPRLinks: len(planned.ManualPRLinks), IssueRelations: len(planned.IssueRelations), ValidationWarnings: warnings, PreparedDecisions: planned, SkippedConflicts: conflicts}
 }
 
@@ -455,8 +455,20 @@ type PreparedBatchTriage struct {
 	skipConflicts bool
 }
 
-func (p PreparedBatchTriage) SyntaxPreview() DryRunBatchResult {
-	return FormatDryRunBatchResult(p.decisions, false, p.warnings, nil)
+func (p PreparedBatchTriage) ValidationWarnings() []triage.ValidationWarning {
+	return p.warnings
+}
+
+func (p PreparedBatchTriage) SyntaxPreview() (DryRunBatchResult, error) {
+	if len(p.decisions.DeferredRelationMembers) > 0 {
+		return DryRunBatchResult{}, fmt.Errorf("%w: relation edits with skipped TODOs require a database or remote workbench to check existing members", ErrBatchInputInvalid)
+	}
+	// Every existing group has at least two versioned members. With a
+	// database, the planner can report the specific missing or stale guard.
+	if p.decisions.HasRelationEdits() && len(p.decisions.ExpectedVersions) < 2 {
+		return DryRunBatchResult{}, fmt.Errorf("%w: relation edits require expected_versions for at least two existing members", ErrBatchInputInvalid)
+	}
+	return formatDryRunBatchResult(p.decisions, false, p.warnings, nil), nil
 }
 
 // PrepareBatchTriage is the shared syntax/rubric preflight for local and remote callers.
@@ -503,7 +515,7 @@ func (sy *Syncer) ExecutePreparedBatchTriage(ctx context.Context, prepared Prepa
 		if valErr != nil {
 			return BatchTriageExecutionResult{}, valErr
 		}
-		preview := FormatDryRunBatchResult(planned, true, warnings, conflicts)
+		preview := formatDryRunBatchResult(planned, true, warnings, conflicts)
 		return BatchTriageExecutionResult{Preview: &preview}, nil
 	}
 

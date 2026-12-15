@@ -383,6 +383,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/triage/relations", s.handleRelationReview)
 	s.mux.HandleFunc("GET /api/triage/pending", s.handleGetTriagePending)
 	s.mux.HandleFunc("POST /api/triage/verifications", s.handleRecordVerification)
+	s.mux.HandleFunc("POST /api/triage/decisions/v3", s.handlePostTriageDecisions)
 	s.mux.HandleFunc("POST /api/triage/decisions/v2", s.handlePostTriageDecisions)
 	s.mux.HandleFunc("POST /api/triage/decisions", s.handlePostTriageDecisions)
 	s.mux.HandleFunc("GET /api/admin/backup.db", s.handleGetBackupDB)
