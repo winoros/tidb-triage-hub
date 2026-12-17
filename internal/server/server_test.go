@@ -1065,3 +1065,31 @@ func serveTestRequest(s *Server, w http.ResponseWriter, r *http.Request) {
 	}
 	s.Handler().ServeHTTP(w, r)
 }
+
+func TestCatalogOnlyInAuthenticatedWorkbench(t *testing.T) {
+	srv := setupTestServer(t, false)
+	initial, err := srv.store.RelationReview(t.Context(), []int{81001, 81002})
+	if err != nil {
+		t.Fatal(err)
+	}
+	initial.Decisions.IssueRelations = []model.IssueRelation{{Key: "history", Issues: []int{81001, 81002}, Reason: "Historical group only"}}
+	if _, err := srv.store.ApplyBatchTriageDecisions(initial.Decisions); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/", "/api/state", "/api/dataset.json"} {
+		for _, maintainer := range []bool{true, false} {
+			req := httptest.NewRequest(http.MethodGet, path, nil)
+			rec := httptest.NewRecorder()
+			if maintainer {
+				serveTestRequest(srv, rec, req)
+			} else {
+				srv.Handler().ServeHTTP(rec, req)
+			}
+			body := rec.Body.String()
+			want := maintainer && path != "/api/dataset.json"
+			if rec.Code != 200 || strings.Contains(body, "Historical group only") != want || strings.Contains(body, "\"relation_catalog\"") != (want && path == "/api/state") {
+				t.Errorf("%s maintainer=%t status=%d: unexpected catalog visibility", path, maintainer, rec.Code)
+			}
+		}
+	}
+}

@@ -34,9 +34,9 @@ function board(search) {
   }
   const ctx = vm.createContext({
     document, window: { location, history: { replaceState(_state, _title, url) { location.href = url; } } },
-    URL, URLSearchParams, activeView: 'issues',
+    URL, URLSearchParams, activeView: 'issues', navigateBoard(view, target) { target.configure(); ctx.switchView(view); },
     renderIssuesView() { ctx.syncUrlState(); }, renderPrsView() { ctx.syncUrlState(); },
-    closeEditDrawer() {}, closeInboxDrawer() {}, CSS: { escape: value => value },
+    editingIssueNum: null, closeBoardDrawers() {}, CSS: { escape: value => value },
     flashAndScrollRow() {}, switchView(view) { ctx.activeView = view; ctx.syncUrlState(); },
   });
   function load(from, to) {

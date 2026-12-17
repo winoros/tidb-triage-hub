@@ -169,6 +169,10 @@ After a live triage acceptance and verification recording for a new `pingcap/tid
 
 ## Related issues
 
+The Clusters tab defaults to groups with at least two active bugs. Coverage counts bugs with an open mainline PR. A backport alone leaves a gap. Totals count each bug once, including when groups overlap.
+
+The workbench includes a read-only catalog for groups with inactive members, including groups with no active issues. Its member summaries are outside the dataset and are never used to restore triage state. A reference with only a number has no confirmed current status.
+
 Use a group to record what connects two or more distinct TiDB issues and why they remain separate. An issue can belong to multiple groups. The same commands work against a bound workbench or a local database.
 
 1. Review the original GitHub reports and the local evidence. Run `./bin/triage-hub relations 73100,73101` to export every group directly touching either number, the full membership of those groups, and each member’s local state, title and root-cause note when available. The command reads one database snapshot. For an `unsynced` number, confirm the number and evidence on GitHub before submitting it. This command does not fetch from GitHub.

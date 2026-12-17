@@ -19,7 +19,8 @@ SiteI18n.extend("en", {
     },
     "views": {
       "issuesTab": "Issue Triage",
-      "prsTab": "PR status"
+      "prsTab": "PR status",
+      "clustersTab": "Clusters"
     },
     "rw": {
       "modeBadge": "Maintainer",
@@ -59,6 +60,15 @@ SiteI18n.extend("en", {
       "previousStepsDraft": "Draft from the previous review version",
       "saveSteps": "Save reviewed steps",
       "relatedIssues": "Related issues",
+      "openClusterDrawer": "Inspect related cluster",
+      "viewInIssues": "View active issues ({count})",
+      "openMemberDrawer": "Inspect issue details",
+      "discardEdit": "Discard unsaved changes to #{num} and continue?",
+      "copySlug": "Copy link",
+      "slugCopied": "Cluster link copied",
+      "alsoIn": "Also in",
+      "expandReason": "Expand full notes",
+      "collapseReason": "Collapse",
       "storedSteps": "Stored steps",
       "proposedSteps": "Extracted steps",
       "emptySteps": "(empty)",
@@ -154,7 +164,8 @@ SiteI18n.extend("en", {
       "boards": "Triage boards",
       "issuesTitle": "Issue triage",
       "prsTitle": "Pull request status",
-      "prSubtitle": "{mainline} mainline PRs · {backports} cherry-picks"
+      "prSubtitle": "{mainline} mainline PRs · {backports} cherry-picks",
+      "clustersTitle": "Issue clusters"
     },
     "sync": {
       "snapshotLabel": "Issue Snapshot",
@@ -270,7 +281,7 @@ SiteI18n.extend("en", {
         "ballReviewer": "Active PR on Reviewer",
         "ballAuthor": "Active PR on Author / CI",
         "needsLgtm2": "Active PR at LGT1 (Needs 2nd)",
-        "unclaimed": "Unclaimed (No Active Fix PR)",
+        "unclaimed": "No open mainline PR",
         "hasAny": "Any Linked PR",
         "hasMerged": "Has Merged PR (MERGED)",
         "noPr": "No Linked PR"
@@ -308,6 +319,13 @@ SiteI18n.extend("en", {
       "scopeLabel": "Scope",
       "severityLabel": "Severity",
       "subsystemLabel": "Subsystem",
+      "relStateLabel": "Clustering",
+      "relState": {
+        "all": "All issues",
+        "clustered": "In a cluster",
+        "unclustered": "No visible group"
+      },
+      "clusterChipPrefix": "Cluster",
       "prLabel": "Linked PRs",
       "assigneeLabel": "Assignment",
       "updatedLabel": "Updated"
@@ -493,6 +511,63 @@ SiteI18n.extend("en", {
         "cbo_cost_join_reorder": "CBO Cost & Join Reorder",
         "name_resolution_group_by": "Name Resolution & GROUP BY",
         "tiflash_mpp": "TiFlash / MPP"
+      }
+    },
+    "clusters": {
+      "reloadFailed": "Could not load public clusters.",
+      "retry": "Retry",
+      "listLabel": "Issue clusters",
+      "distribution": "Subsystem breakdown",
+      "explain": "Choose a subsystem to show related groups. Groups may appear on multiple rows. Gaps count distinct bugs in those groups without open mainline PRs.",
+      "filters": "Filters",
+      "searchAll": "Search all visible groups",
+      "unavailable": "This cluster is unavailable.",
+      "copyFailed": "Could not copy link",
+      "toolbar": {
+        "searchPlaceholder": "Search cluster name, reason, #issue, or title…",
+        "searchAria": "Search issue clusters",
+        "sortLabel": "Sort clusters",
+        "scopeLabel": "Cluster scope",
+        "quickLabel": "Quick filters",
+        "scopeMulti": "Hotspots ≥2 bugs ({count})",
+        "scopeAnyReal": "≥1 active bug ({count})",
+        "scopeAll": "All groups ({count})",
+        "pillHigh": "S0/S1",
+        "pillCustomer": "Customer",
+        "sortImpact": "Severity first",
+        "sortActive": "Sort: Active Bugs ↓",
+        "sortUpdated": "Sort: Updated ↓",
+        "gap": "Gaps {count}",
+        "zero_pr": "None covered {count}",
+        "sortGap": "Most gaps"
+      },
+      "stream": {
+        "summary": "{groups} clusters · {bugs} active bugs · {missing} without open mainline PRs",
+        "count": "Showing {matched} of {scoped} groups",
+        "coverage": "Mainline PRs {covered}/{total}",
+        "na": "Coverage N/A",
+        "definition": "Active bugs with an open or draft mainline PR. Backports do not count.",
+        "lane": "{groups} groups · {missing} gaps",
+        "outsideFilter": "Outside current stream filters",
+        "showInList": "Show in list"
+      },
+      "dossier": {
+        "activeCount": "{count} active bugs",
+        "otherCount": "{count} other members",
+        "pending": "Pending",
+        "excluded": "Excluded",
+        "recheck": "Awaiting recheck",
+        "emptyTitle": "No matching issue clusters",
+        "empty": "Try widening the scope or clearing active filters.",
+        "rootCause": "Connection and differences",
+        "back": "Back to results",
+        "viewGaps": "View uncovered bugs ({count})",
+        "missing": "Without an open mainline PR · {count}",
+        "covered": "With an open mainline PR · {count}",
+        "secActiveOther": "Other active issues · {count}",
+        "history": "History, references and queues · {count}",
+        "archived": "Archived",
+        "reference": "Number only"
       }
     }
   }

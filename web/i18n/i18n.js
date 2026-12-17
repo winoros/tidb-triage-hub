@@ -111,9 +111,10 @@
       var proto = global.location && global.location.protocol;
       if (proto !== "http:" && proto !== "https:") return;
       var url = new URL(global.location.href);
+      if (normalizeLocale(url.searchParams.get("lang")) === locale) return;
       if (forceParam || url.searchParams.has("lang")) {
         url.searchParams.set("lang", locale === "zh-CN" ? "zh" : "en");
-        global.history.replaceState(null, "", url.toString());
+        global.history.replaceState(global.history.state, "", url.toString());
       }
     } catch (_) {}
   }
@@ -253,6 +254,10 @@
     },
     getLocale: function() {
       return currentLocale;
+    },
+    // The language switcher sets a site preference, not a per-board filter.
+    syncUrlLocale: function() {
+      syncUrlParam(currentLocale, false);
     },
     getEffectiveTheme: getEffectiveTheme,
     t: function(key, params, locale) {

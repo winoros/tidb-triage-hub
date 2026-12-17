@@ -2041,7 +2041,7 @@ WHERE p.repo = ? ORDER BY p.number DESC`, DefaultRepo)
 		return nil, err
 	}
 	for i := range out {
-		out[i].IssueRelations = relations[out[i].Number]
+		out[i].IssueRelations = relations.byNumber[out[i].Number]
 		if err := normalizePendingPRCacheInTx(q, &out[i]); err != nil {
 			return nil, err
 		}
@@ -2250,7 +2250,9 @@ WHERE issue_repo = ? AND issue_num = ?`, DefaultRepo, pc.Number)
 	if _, err := tx.Exec(`DELETE FROM pending_candidates WHERE repo = ? AND number = ?`, DefaultRepo, number); err != nil {
 		return err
 	}
-	_ = removeRecheckNumInTx(tx, pc.Number)
+	if err := setRecheckMembershipInTx(tx, false, pc.Number); err != nil {
+		return err
+	}
 
 	// Initialize baseline in issue_triage_state using GitHub timestamps (never wall-clock nowISO)
 	openKeys, mergedKeys := triage.ExtractMainlinePRKeySets(hydratedPRs)
@@ -3565,7 +3567,7 @@ ORDER BY i.number DESC`, DefaultRepo)
 		return model.Dataset{}, err
 	}
 	for i := range records {
-		records[i].IssueRelations = relations[records[i].Number]
+		records[i].IssueRelations = relations.byNumber[records[i].Number]
 	}
 	prMap := make(map[string]model.PRStatus)
 	openPRCnt := 0

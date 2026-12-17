@@ -26,15 +26,15 @@ func (s *Store) beginReviewReadContext(ctx context.Context) (*snapshotReader, er
 // their relation index. Public views include a group only when every member is visible.
 type snapshotReader struct {
 	*sql.Tx
-	relations map[int][]model.IssueRelation
+	relations *relationIndex
 }
 
-func (q *snapshotReader) issueRelations(visible map[int]bool) (map[int][]model.IssueRelation, error) {
+func (q *snapshotReader) issueRelations(visible map[int]bool) (*relationIndex, error) {
 	if visible != nil {
-		return readIssueRelations(q.Tx, visible)
+		return q.readIssueRelations(visible)
 	}
 	if q.relations == nil {
-		relations, err := readIssueRelations(q.Tx, nil)
+		relations, err := q.readIssueRelations(nil)
 		if err != nil {
 			return nil, err
 		}
@@ -51,7 +51,57 @@ type ReviewSnapshot struct {
 	Retriage   []model.RetriageCandidate
 }
 
+// RelationCatalog belongs only to an authenticated snapshot. It is never a
+// seed or a source of lifecycle state. Live members use the dataset records.
+type RelationCatalog struct {
+	Groups  []model.IssueRelation `json:"groups"`
+	Members map[int]MemberSummary `json:"members"`
+}
+
+type MemberSummary struct {
+	State         string `json:"state"`
+	Title         string `json:"title,omitempty"`
+	ArchiveReason string `json:"archive_reason,omitempty"`
+	ArchivedAt    string `json:"archived_at,omitempty"`
+}
+
+func (q *snapshotReader) relationCatalog(ctx context.Context, records []model.IssueRecord) (*RelationCatalog, error) {
+	relations, err := q.issueRelations(nil)
+	if err != nil {
+		return nil, err
+	}
+	active := make(map[int]bool, len(records))
+	for _, r := range records {
+		active[r.Number] = true
+	}
+	var numbers []int
+	for n := range relations.byNumber {
+		if !active[n] {
+			numbers = append(numbers, n)
+		}
+	}
+	facts, err := readRelationFacts(ctx, q.Tx, numbers)
+	if err != nil {
+		return nil, err
+	}
+	catalog := &RelationCatalog{Groups: relations.groups, Members: make(map[int]MemberSummary, len(numbers))}
+	for _, n := range numbers {
+		f, ok := facts[n]
+		if !ok {
+			return nil, fmt.Errorf("missing identity for relation member #%d", n)
+		}
+		m := MemberSummary{State: f.member.State, Title: f.member.Title}
+		if m.State == "archived" {
+			m.ArchiveReason = f.archiveReason
+			m.ArchivedAt = f.archivedAt
+		}
+		catalog.Members[n] = m
+	}
+	return catalog, nil
+}
+
 type WorkbenchSnapshot struct {
+	RelationCatalog   *RelationCatalog            `json:"relation_catalog,omitempty"`
 	Revision          int64                       `json:"snapshot_revision"`
 	Dataset           model.Dataset               `json:"dataset"`
 	PendingCandidates []model.PendingCandidate    `json:"pending_candidates"`
@@ -80,6 +130,9 @@ func (s *Store) loadWorkbenchSnapshot(ctx context.Context) (WorkbenchSnapshot, e
 		return out, err
 	}
 	if out.PendingCandidates, err = tx.listPendingCandidates(); err != nil {
+		return out, err
+	}
+	if out.RelationCatalog, err = tx.relationCatalog(ctx, out.Dataset.Records); err != nil {
 		return out, err
 	}
 	out.ExcludedIssues, err = tx.listExcludedIssues()

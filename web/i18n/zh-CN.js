@@ -19,7 +19,8 @@ SiteI18n.extend("zh-CN", {
     },
     "views": {
       "issuesTab": "Issue 研判",
-      "prsTab": "PR 进展"
+      "prsTab": "PR 进展",
+      "clustersTab": "问题聚类"
     },
     "rw": {
       "modeBadge": "维护者",
@@ -59,6 +60,15 @@ SiteI18n.extend("zh-CN", {
       "previousStepsDraft": "上一复核版本的编辑草稿",
       "saveSteps": "保存已复核的步骤",
       "relatedIssues": "关联 issue",
+      "openClusterDrawer": "查看所属问题聚类",
+      "viewInIssues": "查看 {count} 个活跃 Issue",
+      "openMemberDrawer": "查看单据详情",
+      "discardEdit": "放弃对 #{num} 的未保存修改并继续吗？",
+      "copySlug": "复制链接",
+      "slugCopied": "已复制聚类链接",
+      "alsoIn": "也属于",
+      "expandReason": "展开全文",
+      "collapseReason": "收起说明",
       "storedSteps": "已保存的步骤",
       "proposedSteps": "正文提取的步骤",
       "emptySteps": "（空）",
@@ -154,7 +164,8 @@ SiteI18n.extend("zh-CN", {
       "boards": "工作台视图",
       "issuesTitle": "Issue 研判",
       "prsTitle": "PR 进展",
-      "prSubtitle": "主干 PR {mainline} 个 · Cherry-pick {backports} 个"
+      "prSubtitle": "主干 PR {mainline} 个 · Cherry-pick {backports} 个",
+      "clustersTitle": "问题聚类"
     },
     "sync": {
       "snapshotLabel": "Issue 快照",
@@ -270,7 +281,7 @@ SiteI18n.extend("zh-CN", {
         "ballReviewer": "在途 PR 卡在 Reviewer",
         "ballAuthor": "在途 PR 卡在 Author / CI 挂",
         "needsLgtm2": "在途 PR 已获 LGT1 (差1票)",
-        "unclaimed": "无在途修复 PR (待认领)",
+        "unclaimed": "无开放主干 PR",
         "hasAny": "含任意关联 PR",
         "hasMerged": "含已合入 PR (MERGED)",
         "noPr": "无任何关联 PR"
@@ -308,6 +319,13 @@ SiteI18n.extend("zh-CN", {
       "scopeLabel": "范围",
       "severityLabel": "严重度",
       "subsystemLabel": "子系统",
+      "relStateLabel": "聚类归属",
+      "relState": {
+        "all": "全部状态",
+        "clustered": "已归入聚类",
+        "unclustered": "无可见关联"
+      },
+      "clusterChipPrefix": "聚类",
       "prLabel": "关联 PR",
       "assigneeLabel": "指派状态",
       "updatedLabel": "更新时间"
@@ -493,6 +511,63 @@ SiteI18n.extend("zh-CN", {
         "cbo_cost_join_reorder": "CBO 代价与连接重排",
         "name_resolution_group_by": "名称解析与 GROUP BY",
         "tiflash_mpp": "TiFlash / MPP"
+      }
+    },
+    "clusters": {
+      "reloadFailed": "公开关联组加载失败。",
+      "retry": "重试",
+      "listLabel": "问题聚类列表",
+      "distribution": "子系统分布",
+      "explain": "选择子系统查看相关组。跨系统组会在多行出现。缺口指组内没有开放主干 PR 的不同 Bug。",
+      "filters": "筛选",
+      "searchAll": "在全部可见组中搜索",
+      "unavailable": "此聚类已不可用。",
+      "copyFailed": "链接复制失败",
+      "toolbar": {
+        "searchPlaceholder": "搜索聚类名称、原因说明、#Issue 号或标题…",
+        "searchAria": "搜索问题聚类",
+        "sortLabel": "聚类排序",
+        "scopeLabel": "聚类范围",
+        "quickLabel": "快捷筛选",
+        "scopeMulti": "热点 ≥2 Bug ({count})",
+        "scopeAnyReal": "含活跃 Bug ≥1 ({count})",
+        "scopeAll": "全部关联组 ({count})",
+        "pillHigh": "S0/S1",
+        "pillCustomer": "客户单",
+        "sortImpact": "严重度优先",
+        "sortActive": "按活跃 Bug 数 ↓",
+        "sortUpdated": "按最近活跃 ↓",
+        "gap": "有缺口 {count}",
+        "zero_pr": "零覆盖 {count}",
+        "sortGap": "按缺口数 ↓"
+      },
+      "stream": {
+        "summary": "{groups} 个聚类 · 涉及 {bugs} 个活跃 Bug · {missing} 个尚无开放主干 PR",
+        "count": "显示 {matched} / {scoped} 组",
+        "coverage": "主干 PR {covered}/{total}",
+        "na": "覆盖不适用",
+        "definition": "按有开放或草稿主干 PR 的活跃 Bug 计，回移 PR 不计入。",
+        "lane": "{groups} 组 · {missing} 个缺口",
+        "outsideFilter": "当前聚类不在筛选结果中",
+        "showInList": "在列表中显示"
+      },
+      "dossier": {
+        "activeCount": "{count} 个活跃 Bug",
+        "otherCount": "{count} 个其他成员",
+        "pending": "待研判",
+        "excluded": "已排除",
+        "recheck": "待复查",
+        "emptyTitle": "没有匹配的问题聚类",
+        "empty": "尝试放宽范围或清除上方筛选条件。",
+        "rootCause": "关联与差异",
+        "back": "返回结果",
+        "viewGaps": "查看缺口 Bug ({count})",
+        "missing": "缺开放主干 PR · {count}",
+        "covered": "已有开放主干 PR · {count}",
+        "secActiveOther": "其他活跃 Issue · {count}",
+        "history": "历史、引用与队列 · {count}",
+        "archived": "已归档",
+        "reference": "仅有编号"
       }
     }
   }

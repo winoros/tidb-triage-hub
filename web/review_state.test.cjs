@@ -182,7 +182,7 @@ test('passive auth loss freezes drafts; explicit logout clears them', () => {
   assert.equal(el('inboxBody').innerHTML, '');
   ctx.DATA[0].version = { review: 9, notes: 9 };
   ctx.restoreSessionDrafts();
-  assert.equal(el('editDrawer').opener, el('[data-edit-issue="42"]'));
+  assert.equal(el('editDrawer').opener, el('[role="tabpanel"]:not([hidden]) [data-edit-issue="42"]'));
   assert.equal(ctx.editingDraft.version.review, 1);
   assert.equal(el('edNoteEn').value, 'unsaved analysis');
   assert.equal(el('editStaleNotice').hidden, false);
@@ -378,7 +378,7 @@ function editorHarness() {
   const elements = {};
   function el(id) {
     return elements[id] || (elements[id] = {
-      id, hidden: false, value: '', checked: false, disabled: false, open: false,
+      id, querySelector() { return null; }, replaceChildren() {}, removeAttribute() {}, hidden: false, value: '', checked: false, disabled: false, open: false,
       type: ['edBorderline', 'edForceKeep'].includes(id) ? 'checkbox' : 'text',
       setAttribute() {}, handlers: {},
       addEventListener(event, handler) { this.handlers[event] = handler; },
@@ -407,12 +407,25 @@ function editorHarness() {
     SiteI18n: { getLocale: () => 'en' },
     applySessionChrome() {}, renderAll() {}, esc: x => x || '', t: (key, args) => key + (args ? JSON.stringify(args) : ''),
     fmtInlineCode: x => x || '', fmtUsers: x => x, formatPrChip: x => '', toasts: [], showToast: message => ctx.toasts.push(message),
-    setDatasetAndRender: (ds, pending) => { ctx.DATA = ds.records; ctx.PENDING = pending; ctx.DATA_HAS_WORKBENCH = true; },
+    setDatasetAndRender: (ds, pending) => {
+      ctx.window.REPORT_DATASET = { enums: ctx.window.REPORT_DATASET.enums, ...ds };
+      ctx.DATA = ds.records;
+      ctx.rebuildClusterIndexes();
+      ctx.PENDING = pending;
+      ctx.DATA_HAS_WORKBENCH = true;
+    },
     calls: [], apiFetch: (path, opts) => { ctx.calls.push({ path, opts, payload: opts?.body ? JSON.parse(opts.body) : null }); return new Promise(() => {}); },
   };
   vm.createContext(ctx);
-  const names = ['formatIssueRelations', 'renderInspectSummary', 'activeDrawer', 'focusAfterDrawerRender', 'copyReviewVersion', 'recordNote', 'editValuesFromRecord', 'validReviewVersion', 'editDraftFromRecord',
-    'canSubmitEditDraft', 'populateEditDrawerFormFromRecord', 'syncOpenEditDrawerSessionUI', 'openEditDrawer', 'closeEditDrawer',
+  ctx.ICONS = { cluster: '', ext: '' };
+  ctx.activeView = 'issues';
+  ctx.departedReadings = new Map();
+  vm.runInContext(sourceFunction('clusterPosition'), ctx);
+  ctx.clusterNav = ctx.clusterPosition();
+  ctx.ACTIVE_REL_FILTER = '';
+  require('./cluster-test-helpers.cjs')(ctx);
+  const names = ['renderInspectSummary', 'activeDrawer', 'focusAfterDrawerRender', 'copyReviewVersion', 'recordNote', 'editValuesFromRecord', 'validReviewVersion', 'editDraftFromRecord',
+    'canSubmitEditDraft', 'populateEditDrawerFormFromRecord', 'syncOpenEditDrawerSessionUI', 'renderEditDrawer', 'openEditDrawer', 'closeEditDrawer',
     'closeInboxDrawer', 'readEditFormValues', 'restoreEditFormValues', 'freezeSessionDrafts', 'restoreSessionDrafts', 'clearSessionDrafts',
     'noteForPatch', 'submitCurrentOverride', 'syncEditSeverityConstraints', 'reviewLatestEdit', 'refreshOpenEditDrawer', 'applySessionState',
     'applyWorkbenchSnapshot', 'applyEditMutationSnapshot', 'submitAuthLogin', 'closeAuthModal'];
@@ -435,6 +448,7 @@ test('login promotes an open Inspect using the new snapshot before keyboard subm
   ctx.CAN_TRIAGE = false;
   ctx.DATA_HAS_WORKBENCH = false;
   ctx.DATA[0].issue_relations = [{ key: 'planner', issues: [42, 43], reason: 'Shared projection' }];
+  ctx.rebuildClusterIndexes();
   ctx.openEditDrawer(42);
   assert.match(el('editDrawer').titleWhenOpened, /inspectTitle.*42/);
   assert.equal(ctx.editingDraft, null);
@@ -841,19 +855,28 @@ test('GitHub sign-in and identity display follow session permissions', () => {
 test('an inspector opened during logout refresh shows only publicly visible relations', async () => {
   const { ctx, el, record } = editorHarness();
   const response = deferred();
-  const shared = { issues: [42, 43], reason: 'Shared projection' };
-  const privateGroup = { issues: [42, 200], reason: 'Pending review' };
+  const shared = { key: 'shared', issues: [42, 43], reason: 'Shared projection' };
+  const privateGroup = { key: 'priv', issues: [42, 200], reason: 'Pending review' };
   ctx.window.REPORT_DATASET.records = [{ ...record(), issue_relations: [shared, privateGroup] }];
-  ctx.rebuildDerivedIndexes = () => { ctx.DATA = ctx.window.REPORT_DATASET.records; };
+  ctx.window.TRIAGE_RELATION_CATALOG = { groups: [shared, privateGroup],
+    members: { '200': { state: 'pending', title: 'Secret pending' } } };
+  ctx.rebuildDerivedIndexes = () => {
+    ctx.DATA = ctx.window.REPORT_DATASET.records;
+    ctx.rebuildClusterIndexes();
+  };
+  ctx.rebuildDerivedIndexes();
+  assert.ok(ctx.CLUSTER_BY_KEY.priv);
   ctx.appUrl = path => path;
   ctx.fetch = () => response.promise;
-  vm.runInContext(['setDatasetAndRender', 'stripWorkbenchFromDataset'].map(sourceFunction).join('\n'), ctx);
+  vm.runInContext(['setDatasetAndRender', 'stripWorkbenchFromDataset', 'reloadPublicDataset'].map(sourceFunction).join('\n'), ctx);
 
   ctx.stripWorkbenchFromDataset();
   ctx.CAN_TRIAGE = false;
   ctx.openEditDrawer(42);
   assert.equal(el('editIssueRelations').hidden, true);
   assert.equal(ctx.DATA[0].issue_relations, undefined);
+  assert.equal(ctx.window.TRIAGE_RELATION_CATALOG, null);
+  assert.equal(ctx.CLUSTER_BY_KEY.priv, undefined);
 
   const publicDataset = { ...ctx.window.REPORT_DATASET, records: [{ ...record(), issue_relations: [shared] }] };
   response.resolve({ ok: true, json: async () => publicDataset });
@@ -861,5 +884,6 @@ test('an inspector opened during logout refresh shows only publicly visible rela
   assert.equal(el('editIssueRelations').hidden, false);
   assert.match(el('editIssueRelations').innerHTML, /Shared projection/);
   assert.doesNotMatch(el('editIssueRelations').innerHTML, /Pending review|#200/);
+  assert.ok(ctx.CLUSTER_BY_KEY.shared);
   assert.equal(el('editFormWrap').hidden, true);
 });

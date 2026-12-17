@@ -103,6 +103,9 @@ func TestWorkbenchRelationsAcrossQueues(t *testing.T) {
 	if len(snapshot.Dataset.Records) != 1 || len(snapshot.PendingCandidates) != 1 || len(snapshot.ExcludedIssues) != 1 {
 		t.Fatal("expected one active, one pending and one excluded member")
 	}
+	if c := snapshot.RelationCatalog; c == nil || c.Members[101].State != "excluded" || c.Members[200].State != "pending" {
+		t.Fatal(c)
+	}
 	for _, groups := range [][]model.IssueRelation{
 		snapshot.Dataset.Records[0].IssueRelations,
 		snapshot.PendingCandidates[0].IssueRelations,
@@ -457,5 +460,140 @@ func TestRelationEditRollbackAndDependentGroups(t *testing.T) {
 	}
 	if !reflect.DeepEqual(before, review()) {
 		t.Fatal("partial deletion or version change survived rollback")
+	}
+}
+
+func TestWorkbenchCatalogDoesNotChangeSeedOrReopen(t *testing.T) {
+	st := reviewTestStore(t)
+	groups := []model.IssueRelation{
+		{Key: "history", Issues: []int{101, 300}, Reason: "Past evidence"},
+		{Key: "mixed", Issues: []int{100, 101}, Reason: "Reopen evidence"},
+	}
+	initial, err := st.RelationReview(t.Context(), []int{100, 101, 300})
+	if err != nil {
+		t.Fatal(err)
+	}
+	initial.Decisions.IssueRelations = groups
+	if _, err := st.ApplyBatchTriageDecisions(initial.Decisions); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.ApplyIssueSync(issuesync.SyncPlan{ClosedRemovals: []model.DeltaClosedIssue{{Number: 101, Reason: "Closed (COMPLETED)"}}}); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := st.LoadWorkbenchSnapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := snapshot.RelationCatalog
+	if c == nil || !reflect.DeepEqual(c.Groups, groups) || len(c.Members) != 2 || c.Members[101].State != "archived" || c.Members[101].ArchiveReason != "Closed (COMPLETED)" || c.Members[300].State != "reference" {
+		t.Fatalf("catalog: %+v", c)
+	}
+	seed, err := json.Marshal(snapshot.Dataset)
+	if err != nil || strings.Contains(string(seed), "relation_catalog") || strings.Contains(string(seed), "Past evidence") {
+		t.Fatalf("catalog entered seed: %v", err)
+	}
+	dst, err := Open(filepath.Join(t.TempDir(), "seed.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dst.Close()
+	if ok, err := dst.BootstrapIfEmptyWithFallback("", seed); !ok || err != nil {
+		t.Fatal(err)
+	}
+	review, err := dst.RelationReview(t.Context(), []int{101})
+	if err != nil || len(review.Groups) != 1 || review.Members[1].State != "reference" {
+		t.Fatalf("seed fabricated archive: %+v %v", review, err)
+	}
+	for _, s := range []*Store{st, dst} {
+		pub, err := s.BuildDataset(false)
+		if err != nil || len(pub.Records[0].IssueRelations) != 0 {
+			t.Fatal("history leaked to public records", err)
+		}
+	}
+	// Reading the catalog must not acknowledge new evidence on native reopen.
+	if _, err := st.ApplyIssueSync(issuesync.SyncPlan{RestoredIssues: []issuesync.LiveIssueUpdate{{
+		Number: 101, Title: "Reopened", Author: "alice", Labels: []string{"type/bug"}, UpdatedAt: "2027-01-02T00:00:00Z", HasComments: true,
+		RecentComments: []model.PendingComment{{Author: "reviewer", CreatedAt: "2027-01-01T00:00:00Z", Body: "This is a regression caused by the latest optimizer change and should be investigated immediately."}},
+	}}}); err != nil {
+		t.Fatal(err)
+	}
+	var reasons string
+	if err := st.db.QueryRow("SELECT retriage_reasons_json FROM issue_triage_state WHERE number=101").Scan(&reasons); err != nil || !strings.Contains(reasons, "substantive_new_comments") {
+		t.Fatal(reasons, err)
+	}
+}
+
+func TestRelationRecheckVersion(t *testing.T) {
+	st := reviewTestStore(t)
+	g := model.IssueRelation{Key: "queue", Issues: []int{100, 101}, Reason: "Old"}
+	if _, err := st.ApplyBatchTriageDecisions(model.BatchTriageDecisions{IssueRelations: []model.IssueRelation{g}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.ExcludeExistingIssue(101, "out of scope", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.RestoreExcludedIssue(101); err != nil {
+		t.Fatal(err)
+	}
+	check := func(state string) model.BatchTriageDecisions {
+		t.Helper()
+		s, err := st.LoadWorkbenchSnapshot()
+		if err != nil || s.RelationCatalog.Members[101].State != state {
+			t.Fatal(state, err)
+		}
+		r, err := st.RelationReview(t.Context(), []int{100})
+		if err != nil || r.Members[1].State != state {
+			t.Fatal(r, err)
+		}
+		g.Op = "replace"
+		g.Reason = "New"
+		r.Decisions.IssueRelations = []model.IssueRelation{g}
+		return r.Decisions
+	}
+	clear := issuesync.SyncPlan{ClearedRecheckNums: []int{101}}
+	before := check("recheck")
+	if _, err := st.ApplyIssueSync(clear); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.ApplyBatchTriageDecisions(before); !errors.Is(err, ErrBatchConflict) {
+		t.Fatalf("stale review accepted: %v", err)
+	}
+	current := check("reference")
+	if _, err := st.ApplyIssueSync(clear); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.ApplyBatchTriageDecisions(current); err != nil {
+		t.Fatalf("no-op clear invalidated current review: %v", err)
+	}
+}
+
+func TestRelationIndexVisibilityInSameSnapshot(t *testing.T) {
+	st := reviewTestStore(t)
+	groups := []model.IssueRelation{
+		{Key: "public", Issues: []int{100, 101}, Reason: "Visible"},
+		{Key: "pending", Issues: []int{100, 200}, Reason: "Pending"},
+	}
+	if _, err := st.ApplyBatchTriageDecisions(model.BatchTriageDecisions{IssueRelations: groups}); err != nil {
+		t.Fatal(err)
+	}
+	q, err := st.beginReviewRead()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.Rollback()
+	for _, public := range []bool{true, false, true, false} {
+		var visible map[int]bool
+		want := 2
+		if public {
+			visible = map[int]bool{100: true, 101: true}
+			want = 1
+		}
+		idx, err := q.issueRelations(visible)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(idx.groups) != want || len(idx.byNumber[100]) != want || len(idx.byNumber[200]) != want-1 {
+			t.Fatalf("inconsistent relation index (public=%t): %+v", public, idx)
+		}
 	}
 }

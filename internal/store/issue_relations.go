@@ -48,25 +48,32 @@ func scanIssueRelations(rows *sql.Rows, err error) ([]model.IssueRelation, error
 	return groups, rows.Err()
 }
 
+type relationIndex struct {
+	groups   []model.IssueRelation
+	byNumber map[int][]model.IssueRelation
+}
+
 // A nil visible set includes all members for maintainer snapshots. Public
 // snapshots omit the entire group if its reason could describe a hidden member.
-func readIssueRelations(q sqlExecQuerier, visible map[int]bool) (map[int][]model.IssueRelation, error) {
+func (q *snapshotReader) readIssueRelations(visible map[int]bool) (*relationIndex, error) {
 	groups, err := scanIssueRelations(q.Query(`SELECT g.relation_key,g.reason,m.number FROM issue_relations g
  JOIN issue_relation_members m USING(repo,relation_key)
  WHERE g.repo=? ORDER BY g.relation_key,m.number`, DefaultRepo))
 	if err != nil {
 		return nil, err
 	}
-	byNumber := make(map[int][]model.IssueRelation)
+	if visible != nil {
+		groups = slices.DeleteFunc(groups, func(group model.IssueRelation) bool {
+			return slices.ContainsFunc(group.Issues, func(n int) bool { return !visible[n] })
+		})
+	}
+	index := &relationIndex{groups: groups, byNumber: make(map[int][]model.IssueRelation)}
 	for _, group := range groups {
-		if visible != nil && slices.ContainsFunc(group.Issues, func(n int) bool { return !visible[n] }) {
-			continue
-		}
 		for _, n := range group.Issues {
-			byNumber[n] = append(byNumber[n], group)
+			index.byNumber[n] = append(index.byNumber[n], group)
 		}
 	}
-	return byNumber, nil
+	return index, nil
 }
 
 func planIssueRelations(q sqlExecQuerier, dec model.BatchTriageDecisions, conflicts []model.TriageConflict, opts BatchApplyOptions) ([]model.IssueRelation, []model.TriageConflict, error) {
@@ -279,6 +286,61 @@ func restoreSeedRelations(tx *sql.Tx, records []model.IssueRecord) error {
 	return nil
 }
 
+type relationFact struct {
+	member        RelationMember
+	version       model.ReviewVersion
+	archiveReason string
+	archivedAt    string
+}
+
+// Read one effective state per identity for both the board and CLI review.
+// An archive is historical evidence, not proof that a reopened issue is closed.
+func readRelationFacts(ctx context.Context, tx *sql.Tx, numbers []int) (map[int]relationFact, error) {
+	facts := make(map[int]relationFact, len(numbers))
+	if len(numbers) == 0 {
+		return facts, nil
+	}
+	ids, err := json.Marshal(numbers)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := tx.QueryContext(ctx, `WITH recheck AS (
+ SELECT value FROM json_each((SELECT NULLIF(val_json,'') FROM kv_meta WHERE key='restored_recheck_nums'))
+)
+SELECT v.number,v.review_version,v.note_version,
+ CASE WHEN i.number IS NOT NULL THEN 'active'
+      WHEN p.number IS NOT NULL THEN 'pending'
+      WHEN e.number IS NOT NULL THEN 'excluded'
+      WHEN v.number IN (SELECT value FROM recheck) THEN 'recheck'
+      WHEN a.number IS NOT NULL THEN 'archived'
+      ELSE 'reference' END,
+ COALESCE(i.title,json_extract(p.payload_json,'$.title'),NULLIF(e.title,''),
+          a.title,''),
+ COALESCE(notes.note_zh,''),COALESCE(notes.note_en,''),
+ COALESCE(a.archive_reason,''),COALESCE(a.archived_at,'')
+ FROM issue_versions v
+ LEFT JOIN issues i USING(repo,number)
+ LEFT JOIN pending_candidates p USING(repo,number)
+ LEFT JOIN excluded_issues e USING(repo,number)
+ LEFT JOIN archived_issues a USING(repo,number)
+ LEFT JOIN issue_notes notes USING(repo,number)
+ WHERE v.repo=? AND v.number IN (SELECT value FROM json_each(?))`, DefaultRepo, string(ids))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var f relationFact
+		m := &f.member
+		if err := rows.Scan(&m.Number, &f.version.Review, &f.version.Notes, &m.State, &m.Title,
+			&m.Note.ZhCN, &m.Note.En, &f.archiveReason, &f.archivedAt); err != nil {
+			return nil, err
+		}
+		facts[m.Number] = f
+	}
+	return facts, rows.Err()
+}
+
 type RelationMember struct {
 	Number int                 `json:"number"`
 	State  string              `json:"state"`
@@ -324,27 +386,21 @@ func (s *Store) RelationReview(ctx context.Context, numbers []int) (RelationRevi
 		members = append(members, group.Issues...)
 	}
 	slices.Sort(members)
+	members = slices.Compact(members)
+	facts, err := readRelationFacts(ctx, tx, members)
+	if err != nil {
+		return result, err
+	}
 	result.Decisions.ExpectedVersions = map[string]model.ReviewVersion{}
-	for _, n := range slices.Compact(members) {
-		member := RelationMember{Number: n}
-		var version model.ReviewVersion
-		err := tx.QueryRowContext(ctx, `SELECT CASE WHEN i.number IS NOT NULL THEN 'active' WHEN p.number IS NOT NULL THEN 'pending'
-    WHEN e.number IS NOT NULL THEN 'excluded' WHEN a.number IS NOT NULL THEN 'archived' ELSE 'reference' END,
-    COALESCE(i.title,json_extract(p.payload_json,'$.title'),e.title,a.title,''),
-    COALESCE(notes.note_zh,''),COALESCE(notes.note_en,''),v.review_version,v.note_version
-    FROM issue_versions v LEFT JOIN issues i USING(repo,number) LEFT JOIN pending_candidates p USING(repo,number)
-    LEFT JOIN excluded_issues e USING(repo,number) LEFT JOIN archived_issues a USING(repo,number)
-    LEFT JOIN issue_notes notes USING(repo,number) WHERE v.repo=? AND v.number=?`, DefaultRepo, n).Scan(&member.State, &member.Title, &member.Note.ZhCN, &member.Note.En, &version.Review, &version.Notes)
-		switch err {
-		case nil:
-			result.Decisions.ExpectedVersions[strconv.Itoa(n)] = version
-		case sql.ErrNoRows:
-			member.State = "unsynced"
+	for _, n := range members {
+		f, ok := facts[n]
+		if ok {
+			result.Decisions.ExpectedVersions[strconv.Itoa(n)] = f.version
+		} else {
+			f.member = RelationMember{Number: n, State: "unsynced"}
 			result.Decisions.ExpectedAbsentIssues = append(result.Decisions.ExpectedAbsentIssues, n)
-		default:
-			return result, err
 		}
-		result.Members = append(result.Members, member)
+		result.Members = append(result.Members, f.member)
 	}
 	return result, nil
 }

@@ -52,7 +52,7 @@ sqlite3 -readonly "$snapshot_dir/tidb_triage.db"
 3. **Use the `effective_issue_review` view for re-triage status**:
    It merges `issue_triage_state` with unreviewed `reproduction_overrides` (`reproduction_steps_conflict`).
 4. **Related issue members can span multiple lifecycle tables**:
-   `issue_relation_members` references `issue_versions(repo, number)`. A member may be currently active (`issues`), queued for triage (`pending_candidates`), excluded (`excluded_issues`), closed/graduated (`archived_issues`), or an unsynced external issue number (reference-only).
+   `issue_relation_members` references `issue_versions(repo, number)`. Resolve membership in order from active (`issues`), pending (`pending_candidates`), excluded (`excluded_issues`), awaiting recheck (the `restored_recheck_nums` key in `kv_meta`), then archived (`archived_issues`). A recheck takes precedence over an older archive. For a `reference` member, only its number is confirmed. This can also happen after a JSON import and does not establish whether the issue was previously synced.
 5. **Two SQL formats in `issue_verifications`**:
    Single-session cases store SQL in `case_sql`; multi-connection cases leave `case_sql = ''` and store structured steps/outputs in `case_steps_json` and `step_results_json`.
 
@@ -132,10 +132,13 @@ SELECT
     WHEN i.number IS NOT NULL THEN 'active'
     WHEN p.number IS NOT NULL THEN 'pending'
     WHEN e.number IS NOT NULL THEN 'excluded'
+    WHEN m.number IN (SELECT value FROM json_each(
+      (SELECT NULLIF(val_json, '') FROM kv_meta WHERE key = 'restored_recheck_nums')
+    )) THEN 'recheck'
     WHEN a.number IS NOT NULL THEN 'archived'
     ELSE 'reference'
   END AS member_state,
-  COALESCE(i.title, json_extract(p.payload_json, '$.title'), e.title, a.title, '') AS title,
+  COALESCE(i.title, json_extract(p.payload_json, '$.title'), NULLIF(e.title, ''), a.title, '') AS title,
   r.reason
 FROM issue_relations r
 JOIN issue_relation_members m

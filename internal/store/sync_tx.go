@@ -254,10 +254,9 @@ ON CONFLICT(key) DO UPDATE SET val_json = excluded.val_json`, string(b))
 	return err
 }
 
-func addRecheckNumInTx(tx *sql.Tx, num int) error {
-	if num <= 0 {
-		return nil
-	}
+// Recheck membership participates in relation reviews, but unlike the live
+// queues it lives in kv_meta and has no per-issue version trigger.
+func setRecheckMembershipInTx(tx *sql.Tx, present bool, nums ...int) error {
 	set, err := loadRecheckNums(tx)
 	if err != nil {
 		return err
@@ -265,24 +264,21 @@ func addRecheckNumInTx(tx *sql.Tx, num int) error {
 	if set == nil {
 		set = make(map[int]bool)
 	}
-	set[num] = true
-	return saveRecheckNumsInTx(tx, set)
-}
-
-func removeRecheckNumInTx(tx *sql.Tx, nums ...int) error {
-	if len(nums) == 0 {
-		return nil
-	}
-	set, err := loadRecheckNums(tx)
-	if err != nil || len(set) == 0 {
-		return err
-	}
 	changed := false
 	for _, n := range nums {
-		if set[n] {
-			delete(set, n)
-			changed = true
+		if n <= 0 || set[n] == present {
+			continue
 		}
+		if present {
+			set[n] = true
+		} else {
+			delete(set, n)
+		}
+		if _, err := tx.Exec(`UPDATE issue_versions SET review_version = review_version + 1
+			WHERE repo = ? AND number = ?`, DefaultRepo, n); err != nil {
+			return err
+		}
+		changed = true
 	}
 	if !changed {
 		return nil
@@ -1099,7 +1095,7 @@ ON CONFLICT(repo, number) DO UPDATE SET
 	}
 
 	if len(plan.ClearedRecheckNums) > 0 {
-		if err := removeRecheckNumInTx(tx, plan.ClearedRecheckNums...); err != nil {
+		if err := setRecheckMembershipInTx(tx, false, plan.ClearedRecheckNums...); err != nil {
 			return issuesync.SyncAppliedOutcome{}, err
 		}
 	}
@@ -1714,7 +1710,7 @@ ON CONFLICT(repo, number) DO UPDATE SET
 			return err
 		}
 	}
-	if err := removeRecheckNumInTx(tx, number); err != nil {
+	if err := setRecheckMembershipInTx(tx, false, number); err != nil {
 		return err
 	}
 	pruneLocalAcceptedDeltaInTx(tx, number)
@@ -1793,7 +1789,7 @@ ORDER BY e.excluded_at DESC, e.number DESC`, DefaultRepo)
 		return nil, err
 	}
 	for i := range out {
-		out[i].IssueRelations = relations[out[i].Number]
+		out[i].IssueRelations = relations.byNumber[out[i].Number]
 	}
 	return out, nil
 }
@@ -1826,7 +1822,7 @@ func (s *Store) RestoreExcludedIssueWithPrecondition(number int, guard model.Rev
 	if n == 0 {
 		return fmt.Errorf("excluded issue #%d not found: %w", number, ErrIssueNotFound)
 	}
-	if err := addRecheckNumInTx(tx, number); err != nil {
+	if err := setRecheckMembershipInTx(tx, true, number); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -1937,12 +1933,12 @@ WHERE repo = ? AND number = ? AND revision = ?`,
 	if err := s.reevaluateIssueRetriageInTx(tx, nums); err != nil {
 		return nil, err
 	}
-	relations, err := readIssueRelations(tx, nil)
+	relations, err := (&snapshotReader{Tx: tx}).issueRelations(nil)
 	if err != nil {
 		return nil, err
 	}
 	for i := range surviving {
-		surviving[i].IssueRelations = relations[surviving[i].Number]
+		surviving[i].IssueRelations = relations.byNumber[surviving[i].Number]
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, err

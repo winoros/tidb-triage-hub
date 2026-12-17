@@ -194,14 +194,14 @@
     display: flex; align-items: center;
   }
   .header-inner { min-height: 60px; justify-content: space-between; gap: 16px; position: relative; }
-  .header-left { gap: clamp(16px, 2.5vw, 38px); min-width: 0; }
+  .header-left { gap: clamp(12px, 2vw, 28px); min-width: 0; }
   .brand-wrap { gap: 9px; }
   .brand-logo {
     width: 30px; height: 30px; flex-shrink: 0; display: grid; place-items: center;
     border-radius: 8px; background: var(--tidb-red); color: white;
   }
   .brand-title { font-size: 14px; font-weight: 700; letter-spacing: -.02em; white-space: nowrap; }
-  .view-tabs { gap: 3px; padding: 3px; background: #1b191b; border-radius: 8px; }
+  .view-tabs { overflow-x: auto; gap: 3px; padding: 3px; background: #1b191b; border-radius: 8px; }
   .view-tab {
     display: inline-flex; align-items: center; justify-content: center; gap: 6px;
     color: var(--nav-muted); background: transparent; border: 0; border-radius: 5px;
@@ -931,6 +931,7 @@
     .lang-switch { justify-content: center; }
   }
   @media (max-width: 840px) {
+    .brand-title { display: none; }
     .query-line { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
     .query-line .search-wrap { grid-column: 1 / -1; }
     .tbl-card :is(table, tbody, td) { display: block; width: 100%; }
@@ -947,7 +948,7 @@
   @media (max-width: 640px) {
     .header-inner, .wrap { padding-inline: 12px; }
     .header-inner { gap: 8px; min-height: 52px; }
-    .brand-title, .hide-xs { display: none; }
+    .hide-xs { display: none; }
     .header-left { gap: 9px; }
     .workspace-heading { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 8px; margin-bottom: 14px; }
     .workspace-title { display: contents; }
@@ -970,17 +971,226 @@
     .tbl-card .meta-cell { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 8px; }
     .tbl-card .meta-cell br { display: none; }
   }
-  @media (max-width: 410px) {
-    .view-tab { padding-inline: 7px; }
+  @media (max-width: 580px) {
     .view-tab .ico { display: none; }
+    .view-tab { padding: 6px 8px; font-size: 12px; }
     .brand-logo { width: 25px; height: 25px; }
   }
-  @media (max-width: 359px) {
+  @media (max-width: 480px) {
     .tab-cnt, .sync-details time { display: none; }
-    .header-left { gap: 5px; }
+  }
+  @media (max-width: 359px) {
+    .brand-wrap { display: none; }
+    .view-tab { padding-inline: 6px; }
   }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; }
+  }
+  /* Quiet Tab 1 Single-Click Cluster Pills */
+  .rel-pill-row { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; align-items: center; }
+  .rel-quiet-pill {
+    display: inline-flex; align-items: center; gap: 5px;
+    max-width: 100%; min-height: 22px; padding: 2px 8px; border-radius: 999px;
+    background: var(--surface); color: var(--text-secondary);
+    border: 1px solid var(--border); font-size: 11.5px; font-weight: 500; line-height: 1.25;
+    cursor: pointer; transition: border-color 0.12s ease, color 0.12s ease, background 0.12s ease;
+  }
+  .rel-quiet-pill:hover { border-color: var(--accent); color: var(--accent); background: var(--accent-bg); }
+  .rel-quiet-title { max-width: 24ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rel-quiet-cnt { color: var(--muted); font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .rel-quiet-more { font-size: 11px; color: var(--muted); font-weight: 600; padding: 0 3px; }
+
+  /* Compact 1-line relation strip inside #editDrawer */
+  .ed-rel-strip {
+    display: flex; flex-direction: column; gap: 6px;
+    padding: 8px 10px; border-radius: 6px;
+    background: var(--surface-subtle); border: 1px solid var(--border); border-left: 3px solid var(--accent);
+  }
+  .ed-rel-line { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 6px; }
+  .ed-rel-details > summary { cursor: pointer; font-size: 11.5px; font-weight: 600; color: var(--accent); }
+  .ed-rel-details p { margin: 5px 0 0; font-size: 12px; color: var(--text-secondary); line-height: 1.5; }
+
+  /* Minimal Single-Row Toolbar */
+  .cl-toolbar-card {
+    margin-top: 10px; padding: 12px 14px; border-radius: 10px;
+    background: var(--bg-elevated); border: 1px solid var(--border);
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .cl-toolbar-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .cl-toolbar-line .search-wrap { flex: 1 1 220px; min-width: 180px; }
+  .cl-toolbar-line select { height: 35px; background: var(--bg-elevated); }
+  .cl-quick-group { display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+  .cl-toggle-pill {
+    display: inline-flex; align-items: center; gap: 4px; height: 33px; padding: 0 10px;
+    border-radius: 6px; border: 1px solid var(--border); background: var(--surface-subtle);
+    color: var(--text-secondary); font-size: 12px; font-weight: 600; cursor: pointer;
+    transition: all 0.12s ease; white-space: nowrap;
+  }
+  .cl-toggle-pill:hover { border-color: var(--border-strong); color: var(--text); }
+  .cl-toggle-pill[aria-pressed="true"] {
+    background: var(--accent-bg); color: var(--accent); border-color: var(--accent);
+  }
+  .cl-status-strip {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 6px 10px; font-size: 12px; color: var(--muted);
+  }
+
+  /* 42% / 58% Sticky Master-Detail Split Workspace */
+  .cl-workspace {
+    margin-top: 10px; display: grid; grid-template-columns: minmax(0, 42fr) minmax(0, 58fr);
+    gap: 14px; align-items: start;
+  }
+  .cl-stream-panel {
+    background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 10px;
+    overflow: hidden;
+  }
+  .cl-stream-item {
+    width: 100%; display: flex; flex-direction: column; gap: 7px;
+    padding: 13px 15px; border: 0; border-bottom: 1px solid var(--border);
+    border-left: 3px solid transparent; background: transparent;
+    text-align: left; cursor: pointer; transition: background 0.1s ease, border-color 0.1s ease;
+  }
+  .cl-stream-item:focus-visible { outline-offset: -3px; }
+  .cl-stream-item:last-child { border-bottom: 0; }
+  .cl-stream-item:hover { background: var(--surface-subtle); }
+  .cl-stream-item[aria-selected=true] { background: var(--accent-bg); border-left-color: var(--accent); }
+  .cl-st-top { width: 100%; display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+  .cl-st-title {
+    font-size: 13px; font-weight: 650; color: var(--text); line-height: 1.35;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  .cl-st-count {
+    flex: 0 0 auto; display: inline-flex; align-items: baseline; gap: 3px;
+    font-variant-numeric: tabular-nums; white-space: nowrap;
+  }
+  .cl-st-bottom { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 9px; }
+  .cl-st-nopr { color: var(--accent); font-weight: 600; }
+
+  /* Cluster detail pane */
+  .cl-dossier-pane {
+    position: sticky; top: calc(var(--header-h, 56px) + 12px);
+    max-height: calc(100dvh - var(--header-h, 56px) - 24px);
+    overflow-y: auto; overscroll-behavior: contain;
+    background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 10px;
+    padding: 16px 18px; box-shadow: var(--shadow-xs);
+  }
+  .cl-dossier-body { display: flex; flex-direction: column; gap: 13px; }
+  .cl-dos-back {
+    display: inline-flex; align-items: center; gap: 5px; align-self: flex-start;
+    padding: 3px 9px; border-radius: 6px; border: 1px solid var(--accent-border);
+    background: var(--accent-bg); color: var(--accent); font-size: 11.5px; font-weight: 600;
+    cursor: pointer;
+  }
+  .cl-dos-back:hover { filter: brightness(0.96); }
+  .cl-dos-outside {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 6px 10px; border-radius: 6px; background: var(--med-bg); border: 1px solid var(--med-bd);
+    color: var(--med-fg); font-size: 11.5px; font-weight: 600;
+  }
+  .cl-dos-title { overflow-wrap: anywhere; margin: 0; font-size: 19px; font-weight: 750; color: var(--text); line-height: 1.3; }
+  .cl-dos-slug-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 10px; }
+  .cl-slug-copy {
+    display: inline-flex; align-items: center; gap: 4px; max-width: 100%;
+    padding: 4px 8px; border-radius: 5px; border: 1px solid var(--border);
+    background: var(--surface-subtle); color: var(--muted);
+    font: inherit;
+    cursor: pointer; overflow-wrap: anywhere; text-align: left;
+  }
+  .cl-slug-copy:hover { border-color: var(--accent); color: var(--accent); }
+
+  .cl-dos-btns { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+
+  .cl-reason-box {
+    padding: 10px 12px; border-left: 3px solid var(--accent);
+    background: var(--surface-subtle); border-radius: 0 6px 6px 0;
+  }
+  .cl-reason-text { font-size: 13px; color: var(--text); line-height: 1.56; margin: 0; }
+  .cl-reason-text a { color: var(--accent); font-weight: 600; }
+  .cl-reason-toggle {
+    margin-top: 6px; border: 0; background: transparent; padding: 0;
+    color: var(--accent); font-size: 11.5px; font-weight: 600; cursor: pointer;
+  }
+  .cl-reason-toggle:hover { text-decoration: underline; }
+
+  .cl-sec-title { font-size: 11.5px; font-weight: 700; color: var(--muted); letter-spacing: 0.02em; margin-bottom: 6px; }
+  .cl-mem-list { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .cl-mem-row {
+    display: grid; grid-template-columns: 74px minmax(0, 1fr) auto; align-items: start;
+    gap: 6px 10px; padding: 9px 11px; border-top: 1px solid var(--border); background: var(--bg-elevated);
+  }
+  .cl-mem-row:first-child { border-top: 0; }
+  .cl-mem-row.is-hist { background: var(--surface-subtle); }
+  .cl-mem-title-btn {
+    border: 0; background: transparent; padding: 0; text-align: left; cursor: pointer;
+    color: var(--text); font-size: 12.5px; font-weight: 600; line-height: 1.4;
+  }
+  .cl-mem-title-btn:hover { color: var(--accent); text-decoration: underline; }
+  .cl-mem-subrow { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 4px; }
+  .cl-mem-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; justify-content: flex-end; }
+  .cl-overlap-btn {
+    display: inline-flex; align-items: center; gap: 3px;
+    padding: 1px 6px; border-radius: 4px; font-size: 11px; font-weight: 600;
+    background: var(--enh-bg); color: var(--enh-fg); border: 1px solid var(--enh-bd);
+    cursor: pointer; max-width: 100%;
+  }
+  .cl-overlap-btn:hover { filter: brightness(0.95); text-decoration: underline; }
+
+  .cl-ref-pill {
+    display: inline-flex; align-items: center; gap: 3px; padding: 2px 7px; border-radius: 5px;
+    border: 1px dashed var(--border-strong); color: var(--muted); background: var(--bg-elevated);
+    font: inherit; text-decoration: none;
+  }
+  .cl-ref-pill:hover { border-color: var(--accent); color: var(--accent); }
+
+  .cl-stream-item, .cl-dos-title, .cl-workspace, #clusterDetailPane { scroll-margin-top: calc(var(--header-h, 56px) + 12px); }
+  .cl-st-title, .cl-reason-text, .cl-mem-row, .cl-overlap-btn { overflow-wrap: anywhere; }
+  .cl-st-count { font-size: 12px; color: var(--text-secondary); }
+  .cl-st-bottom, .cl-dos-slug-row { font-size: 12px; color: var(--text-secondary); }
+  .cl-st-bottom { width: 100%; }
+  .cl-st-bottom > :last-child { margin-left: auto; }
+  .cl-sec-title { margin: 0 0 6px; }
+  .cl-mem-row.match { box-shadow: inset 3px 0 var(--accent); }
+  .cl-status-strip details[open] { width: 100%; }
+  .cl-mem-row.is-hist .tag-mini { justify-self: start; }
+  .cl-toolbar-line select { min-width: 0; max-width: 100%; }
+  .cl-toolbar-card details { font-size: 12px; color: var(--muted); }
+  .cl-toolbar-card summary { cursor: pointer; color: var(--accent); font-weight: 600; }
+  .cl-toolbar-card .cl-quick-group { flex: 1; }
+  #clusterDistribution button {
+    width: 100%; display: grid; grid-template-columns: minmax(140px, 22%) 1fr minmax(160px, 22%); align-items: center;
+    padding: 6px; gap: 8px; color: var(--text-secondary); background: transparent; border: none; text-align: left; cursor: pointer;
+  }
+  #clusterDistribution button:hover, #clusterDistribution button[aria-pressed=true] { background: var(--accent-bg); }
+  #clusterDistribution meter { width: 100%; height: 13px; }
+  #clusterDistribution meter::-webkit-meter-optimum-value { background: var(--accent); }
+  #clusterDistribution button span:last-child { text-align: right; }
+  #clusterNotice { padding: 10px; color: var(--accent); }
+  #clustersActiveChips:empty { display: none; }
+  .cl-workspace > * { min-width: 0; }
+  .cl-filter-options { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  #clusterFilterToggle { display: none; }
+  @media (max-width: 1039px) {
+    .cl-workspace { grid-template-columns: minmax(0, 1fr); }
+    .detail-only .cl-toolbar-card, .detail-only #clusterStreamList, .detail-only #clusterEmpty { display: none; }
+    .cl-dossier-pane { position: static; max-height: none; overflow: visible; padding: 14px; }
+    .cl-dos-back { min-height: 36px; }
+    .cl-mem-title-btn { min-height: 30px; }
+    .cl-dos-outside { flex-wrap: wrap; }
+  }
+  @media (max-width: 740px) {
+    .cl-toolbar-line .search-wrap { flex-basis: 100%; }
+    .cl-toolbar-card { padding: 10px; }
+    .cl-toolbar-line select { flex: 1 1 110px; }
+    #clusterFilterToggle { display: inline-flex; }
+    .cl-filter-options:not(.expanded) { display: none; }
+    .cl-quick-group { flex-basis: 100% !important; }
+    .cl-toggle-pill { padding: 0 7px; min-height: 36px; }
+    .cl-mem-row { grid-template-columns: minmax(0,1fr); gap: 4px; }
+    .cl-mem-badges { justify-content: flex-start; }
+    .cl-st-top { flex-wrap: wrap; gap: 4px; }
+    #clusterDistribution button { grid-template-columns: 1fr auto; }
+    #clusterDistribution meter { grid-row: 2; grid-column: 1/-1; }
+    .cl-st-bottom > :last-child { margin-left: 0; }
   }
 
 </style>
@@ -1006,6 +1216,11 @@
           <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="18" r="3"></circle><circle cx="6" cy="6" r="3"></circle><path d="M13 6h3a2 2 0 0 1 2 2v7"></path><line x1="6" y1="9" x2="6" y2="21"></line></svg>
           <span data-i18n="report.views.prsTab">PR Status</span>
           <span class="tab-cnt" id="tabPrsCnt">0</span>
+        </button>
+        <button type="button" class="view-tab" id="tabClustersBtn" aria-controls="viewClustersSection" role="tab" aria-selected="false" data-view="clusters">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"></circle><circle cx="18" cy="6" r="3"></circle><circle cx="12" cy="18" r="3"></circle><line x1="8.5" y1="7.5" x2="10.8" y2="15.3"></line><line x1="15.5" y1="7.5" x2="13.2" y2="15.3"></line><line x1="9" y1="6" x2="15" y2="6"></line></svg>
+          <span data-i18n="report.views.clustersTab">Clusters</span>
+          <span class="tab-cnt" id="tabClustersCnt">0</span>
         </button>
       </div>
     </div>
@@ -1043,6 +1258,10 @@
 </header>
 
 <main class="wrap">
+  <div id="publicReload" role="status" hidden>
+    <span data-i18n="report.clusters.reloadFailed"></span>
+    <button id="retryPublic" type="button" class="btn" data-i18n="report.clusters.retry"></button>
+  </div>
   <div class="workspace-heading">
     <div class="workspace-title">
       <h1 id="workspaceTitle"></h1>
@@ -1217,6 +1436,14 @@
             </select>
           </label>
           <label class="query-select">
+            <span data-i18n="report.filters.relStateLabel"></span>
+            <select id="relStateSel">
+              <option value="all" data-i18n="report.filters.relState.all"></option>
+              <option value="clustered" data-i18n="report.filters.relState.clustered"></option>
+              <option value="unclustered" data-i18n="report.filters.relState.unclustered"></option>
+            </select>
+          </label>
+          <label class="query-select">
             <span data-i18n="report.filters.updatedLabel"></span>
             <select id="updWindowSel">
               <option value="all" data-i18n="report.filters.updWin.all"></option>
@@ -1366,6 +1593,62 @@
           <tbody id="prTbody"></tbody>
         </table>
       </div>
+    </div>
+  </section>
+
+  <section id="viewClustersSection" role="tabpanel" aria-labelledby="tabClustersBtn" hidden>
+    <div id="clusterNotice" role="status" hidden data-i18n="report.clusters.unavailable"></div>
+    <div class="cl-toolbar-card">
+      <div class="cl-toolbar-line">
+        <div class="search-wrap">
+          <span class="search-ico" aria-hidden="true">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+          </span>
+          <input type="search" id="clusterQ" data-i18n-aria-label="report.clusters.toolbar.searchAria" data-i18n-placeholder="report.clusters.toolbar.searchPlaceholder">
+          <kbd class="kbd-hint" id="clusterQKbdHint">/</kbd>
+          <button type="button" class="search-clear" id="clusterQClearBtn" data-i18n-title="report.filters.clearSearch" hidden>
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+          </button>
+        </div>
+        <select id="clusterScopeSel" data-i18n-aria-label="report.clusters.toolbar.scopeLabel">
+          <option value="multi_real" id="optClScopeMulti" selected></option>
+          <option value="any_real" id="optClScopeAny"></option>
+          <option value="all" id="optClScopeAll"></option>
+        </select>
+        <button id="clusterFilterToggle" type="button" class="btn" aria-controls="clusterOptions" aria-expanded="false" data-i18n="report.clusters.filters"></button>
+        <select id="clusterSortSel" data-i18n-aria-label="report.clusters.toolbar.sortLabel">
+          <option value="impact_desc" selected data-i18n="report.clusters.toolbar.sortImpact"></option>
+          <option value="active_desc" data-i18n="report.clusters.toolbar.sortActive"></option>
+          <option value="gap_desc" data-i18n="report.clusters.toolbar.sortGap"></option>
+          <option value="updated_desc" data-i18n="report.clusters.toolbar.sortUpdated"></option>
+        </select>
+      </div>
+      <div class="cl-filter-options" id="clusterOptions">
+        <select id="clusterSub" data-i18n-aria-label="report.filters.subAll"></select>
+        <div class="cl-quick-group" role="group" data-i18n-aria-label="report.clusters.toolbar.quickLabel">
+          <button type="button" class="cl-toggle-pill" id="clQuickHigh" data-cl-quick="high" aria-pressed="false" data-i18n="report.clusters.toolbar.pillHigh"></button>
+          <button type="button" class="cl-toggle-pill" data-cl-quick="gap" aria-pressed="false"></button>
+          <button type="button" class="cl-toggle-pill" id="clQuickZeroPr" data-cl-quick="zero_pr" aria-pressed="false" ></button>
+          <button type="button" class="cl-toggle-pill" id="clQuickCust" data-cl-quick="customer" aria-pressed="false" data-i18n="report.clusters.toolbar.pillCustomer"></button>
+        </div>
+        <span class="count-strong" id="clusterCountTxt" role="status"></span>
+      </div>
+      <div class="cl-status-strip">
+        <span class="active-filters" id="clustersActiveChips"></span>
+        <details><summary data-i18n="report.clusters.distribution"></summary>
+          <p data-i18n="report.clusters.explain"></p><div id="clusterDistribution"></div>
+        </details>
+      </div>
+    </div>
+
+    <div class="cl-workspace">
+      <div class="cl-stream-panel" id="clusterStreamList" role="listbox" data-i18n-aria-label="report.clusters.listLabel"></div>
+      <div class="empty-state" id="clusterEmpty" hidden>
+        <h3 data-i18n="report.clusters.dossier.emptyTitle"></h3>
+        <button type="button" class="btn" id="searchAllClusters" data-i18n="report.clusters.searchAll"></button>
+        <button type="button" class="btn" id="emptyResetClustersBtn" data-i18n="report.filters.resetAll"></button>
+      </div>
+      <aside class="cl-dossier-pane" id="clusterDetailPane" aria-live="polite"></aside>
     </div>
   </section>
 </main>
@@ -1612,7 +1895,8 @@
     alert: '<svg class="ico" style="width:12px;height:12px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>',
     clock: '<svg class="ico" style="width:11px;height:11px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>',
     close: '<svg class="ico" style="width:12px;height:12px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>',
-    reset: '<svg class="ico" style="width:12px;height:12px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"></polyline><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path></svg>'
+    reset: '<svg class="ico" style="width:12px;height:12px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"></polyline><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path></svg>',
+    cluster: '<svg class="ico" style="width:11px;height:11px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"></circle><circle cx="18" cy="6" r="3"></circle><circle cx="12" cy="18" r="3"></circle><line x1="8.5" y1="7.5" x2="10.8" y2="15.3"></line><line x1="15.5" y1="7.5" x2="13.2" y2="15.3"></line></svg>'
   };
 
   function fmtInlineCode(raw) {
@@ -1662,6 +1946,7 @@
   };
 
   var activeView = "issues";
+  var compactClusters = window.matchMedia("(max-width: 1039px)");
   var editingIssueNum = null;
   // Inspect has no draft. A writable draft owns its reviewed binding and defaults.
   var editingDraft = null;
@@ -1819,6 +2104,459 @@
         hasRealBug: hasRealBug, subsystems: Object.keys(subSet)
       };
     });
+    rebuildClusterIndexes();
+  }
+
+  var RECORD_BY_NUM = {};
+  var CLUSTER_ITEMS = [];
+  var CLUSTER_BY_KEY = Object.create(null);
+  var CLUSTERS_BY_MEMBER = {};
+  var EXPANDED_REASON_KEYS = Object.create(null);
+
+  var ACRONYM_MAP = {
+    cbo: "CBO", mpp: "MPP", pr: "PR", cte: "CTE", sql: "SQL", null: "NULL",
+    oom: "OOM", ofgb: "OFGB", spm: "SPM", tikv: "TiKV", tiflash: "TiFlash",
+    tidb: "TiDB", fts: "FTS", enum: "ENUM", ast: "AST", pd: "PD", ndv: "NDV",
+    in: "IN", ddl: "DDL", dml: "DML", json: "JSON", gc: "GC", mv: "MV",
+    lru: "LRU", dst: "DST", utc: "UTC", tz: "TZ", qb: "QB", v1: "V1", v2: "V2",
+    topn: "TopN", agg: "Agg", expr: "Expr", idx: "Idx", priv: "Priv",
+    col: "Col", cols: "Cols", eq: "EQ", neq: "NEQ", avg: "AVG", sum: "SUM",
+    min: "MIN", max: "MAX", count: "COUNT", join: "Join", stats: "Stats",
+    planbuilder: "PlanBuilder", gcsubstituter: "GCSubstituter", pointget: "PointGet",
+    indexjoin: "IndexJoin", hashjoin: "HashJoin", indexmerge: "IndexMerge",
+    buildorderedlist: "BuildOrderedList", inoperand: "InOperand",
+    "group": "GROUP", "by": "BY", "order": "ORDER"
+  };
+
+  function humanizeClusterKey(slug) {
+    if (!slug) return "";
+    return String(slug).split("-").filter(Boolean).map(function(tok, idx) {
+      var low = tok.toLowerCase();
+      if (Object.hasOwn(ACRONYM_MAP, low)) return ACRONYM_MAP[low];
+      if (idx > 0 && (low === "and" || low === "or" || low === "on" || low === "of" || low === "to" || low === "for" || low === "with" || low === "via")) return low;
+      return tok.charAt(0).toUpperCase() + tok.slice(1);
+    }).join(" ");
+  }
+
+  function isRealBugCat(cat) {
+    return cat === "EASY" || cat === "MEDIUM" || cat === "HARD";
+  }
+
+  function fmtReasonWithRefs(raw) {
+    if (!raw) return "";
+    return fmtInlineCode(raw).replace(/(^|[\s(,;\[])#(\d{4,6})\b/g, function(m, pre, numStr) {
+      var n = parseInt(numStr, 10);
+      if (RECORD_BY_NUM[n]) {
+        return pre + '<button type="button" data-edit-issue="' + n + '" style="background:none;border:0;padding:0;color:var(--accent);font:inherit;font-weight:600;cursor:pointer;text-decoration:underline;">#' + n + '</button>';
+      }
+      return pre + '<a href="https://github.com/pingcap/tidb/issues/' + n + '" target="_blank" rel="noopener">#' + n + '</a>';
+    });
+  }
+
+  function rebuildClusterIndexes() {
+    RECORD_BY_NUM = Object.create(null);
+    DATA.forEach(function(r) { RECORD_BY_NUM[r.number] = r; });
+
+    // A missing catalog is the public/legacy format. An empty catalog is authoritative.
+    var catalog = window.TRIAGE_RELATION_CATALOG;
+    var groups = catalog ? catalog.groups : DATA.flatMap(r => r.issue_relations || []);
+    var members = catalog ? catalog.members : {};
+    CLUSTERS_BY_MEMBER = Object.create(null);
+    CLUSTER_BY_KEY = Object.create(null);
+    CLUSTER_ITEMS = [];
+    groups.forEach(function(g) {
+      if (!g.key || CLUSTER_BY_KEY[g.key]) return;
+      var item = describeCluster(g, RECORD_BY_NUM, members);
+      CLUSTER_ITEMS.push(item);
+      CLUSTER_BY_KEY[item.key] = item;
+      item.issues.forEach(function(n) {
+        if (!CLUSTERS_BY_MEMBER[n]) CLUSTERS_BY_MEMBER[n] = [];
+        CLUSTERS_BY_MEMBER[n].push(item);
+      });
+    });
+  }
+
+  function describeCluster(group, records, summaries) {
+    var issues = Array.from(new Set(group.issues));
+    var live = issues.map(n => records[n]).filter(Boolean);
+    var history = issues.filter(n => !records[n]).map(n =>
+      Object.assign({ state: "reference" }, summaries[n], { number: n }));
+    var bugs = live.filter(r => isRealBugCat(r.cat)).sort((a,b) => b.sev_rank - a.sev_rank || b.number - a.number);
+    var other = live.filter(r => !isRealBugCat(r.cat));
+    var counts = new Map();
+    (bugs.length ? bugs : other).forEach(function(r) {
+      if (r.subsystem) counts.set(r.subsystem, (counts.get(r.subsystem) || 0) + 1);
+    });
+    var subs = Array.from(counts.keys()).sort((a,b) => counts.get(b) - counts.get(a) || a.localeCompare(b));
+    var title = humanizeClusterKey(group.key);
+    return {
+      key: group.key, title: title, issues: issues, reason: group.reason || "",
+      activeReal: bugs, activeOther: other, history: history, primarySub: subs[0],
+      gap: bugs.filter(r => !r.has_open_pr), covered: bugs.filter(r => r.has_open_pr),
+      worst: bugs[0]?.severity, rank: bugs[0]?.sev_rank || 0,
+      worstCount: bugs.filter(r => r.severity === bugs[0].severity).length,
+      updated: live.reduce(function(last, r) {
+        var time = Date.parse(r.updated_at);
+        return time > last ? time : last;
+      }, -Infinity),
+      search: [group.key, title, group.reason, ...live.concat(history).map(r => "#" + r.number + " " + (r.title || ""))].join(" ").toLowerCase()
+    };
+  }
+
+  function inClusterScope(c, scope) {
+    return c.activeReal.length >= (scope === "multi_real" ? 2 : scope === "any_real" ? 1 : 0);
+  }
+
+  function memberMatches(r, f) {
+    return (!f.sub || r.subsystem === f.sub) && (!f.customer || r.is_customer) &&
+      (!f.high || (isRealBugCat(r.cat) && ["CRITICAL", "MAJOR"].includes(r.severity)));
+  }
+
+  function matchesGroup(c, f) {
+    if (f.gap && !c.gap.length) return false;
+    if (f.zero_pr && (!c.gap.length || c.covered.length)) return false;
+    if (f.q && (/^#\d+$/.test(f.q) ? !c.issues.includes(Number(f.q.slice(1))) : !c.search.includes(f.q))) return false;
+    if (!f.sub && !f.high && !f.customer) return true;
+    var candidates = f.scope === "all" ? c.activeReal.concat(c.activeOther) : c.activeReal;
+    return candidates.some(r => memberMatches(r, f));
+  }
+
+  function summarizeClusters(rows) {
+    var bugs = new Set(), missing = new Set();
+    rows.forEach(function(c) {
+      c.activeReal.forEach(r => bugs.add(r.number));
+      c.gap.forEach(r => missing.add(r.number));
+    });
+    return { groups: rows.length, bugs: bugs.size, missing: missing.size };
+  }
+
+  function queryClusters(items, f, subsystems) {
+    var scoped = items.filter(c => inClusterScope(c, f.scope));
+    var rows = scoped.filter(c => matchesGroup(c, f));
+    rows.sort(function(a,b) {
+      var order = f.sort === "active_desc" ? b.activeReal.length - a.activeReal.length :
+        f.sort === "updated_desc" ? b.updated - a.updated :
+        f.sort === "gap_desc" ? b.gap.length - a.gap.length : b.rank - a.rank;
+      return order || b.gap.length - a.gap.length || b.activeReal.length - a.activeReal.length || a.key.localeCompare(b.key);
+    });
+    function facet(changes) {
+      var query = Object.assign({}, f, changes);
+      return scoped.filter(c => matchesGroup(c, query));
+    }
+    return {
+      rows: rows, summary: summarizeClusters(rows), scoped: scoped.length,
+      gaps: facet({gap:true, zero_pr:false}).length, zero: facet({gap:false, zero_pr:true}).length,
+      distribution: subsystems.map(sub => ({ sub, ...summarizeClusters(facet({sub})) }))
+        .sort((a,b) => b.groups - a.groups || b.missing - a.missing)
+    };
+  }
+
+  function clusterCounts(c) {
+    var other = c.issues.length - c.activeReal.length;
+    return t("report.clusters.dossier.activeCount", {count:c.activeReal.length}) +
+      (other ? " · " + t("report.clusters.dossier.otherCount", {count:other}) : "");
+  }
+
+  function coverage(c) {
+    return c.activeReal.length ? t("report.clusters.stream.coverage", {covered:c.covered.length, total:c.activeReal.length}) :
+      t("report.clusters.stream.na");
+  }
+
+  function clusterPill(cl) {
+    var counts = esc(clusterCounts(cl));
+    return '<button type="button" class="rel-quiet-pill" data-open-cluster="' + esc(cl.key) + '" title="' + esc(cl.title + " (" + cl.key + ")") + '">' +
+      ICONS.cluster + '<span class="rel-quiet-title">' + esc(cl.title) + '</span>' +
+      '<span class="rel-quiet-cnt">' + counts + '</span></button>';
+  }
+
+  function formatTab1ClusterPills(record) {
+    var rels = CLUSTERS_BY_MEMBER[record.number] || [];
+    if (!rels.length) return "";
+    return '<div class="rel-pill-row">' + rels.map(clusterPill).join("") + '</div>';
+  }
+
+  function renderEditDrawerRelationsStrip(rec) {
+    var rels = CLUSTERS_BY_MEMBER[rec.number] || [];
+    if (!rels.length) return "";
+    var pills = rels.map(clusterPill).join("");
+    var seenSib = {};
+    var sibs = [];
+    rels.forEach(function(g) {
+      (g.issues || []).forEach(function(n) {
+        if (n !== rec.number && !seenSib[n]) {
+          seenSib[n] = true;
+          if (RECORD_BY_NUM[n]) {
+            sibs.push('<button type="button" class="cl-ref-pill" style="border-style:solid;color:var(--text);cursor:pointer;" data-edit-issue="' + n + '">#' + n + '</button>');
+          } else {
+            sibs.push('<a class="cl-ref-pill" href="https://github.com/pingcap/tidb/issues/' + n + '" target="_blank" rel="noopener">#' + n + ICONS.ext + '</a>');
+          }
+        }
+      });
+    });
+
+    var reasonsHtml = rels.map(function(g) {
+      return '<p data-reason-group="' + esc(g.key) + '"><strong>' + esc(humanizeClusterKey(g.key)) + ':</strong> ' + fmtReasonWithRefs(g.reason) + '</p>';
+    }).join("");
+
+    return '<div class="ed-rel-strip">' +
+      '<div class="ed-rel-line">' + pills + sibs.slice(0, 8).join("") + (sibs.length > 8 ? ('<span class="rel-quiet-more">+' + (sibs.length - 8) + '</span>') : '') + '</div>' +
+      '<details class="ed-rel-details"><summary>' + esc(t("report.clusters.dossier.rootCause")) + ' (' + rels.length + ')</summary>' + reasonsHtml + '</details>' +
+    '</div>';
+  }
+
+
+  // End of cluster model and inline relation helpers.
+  // Truncate before linkification so keyboard focus cannot reach hidden references.
+  function reasonPreview(text) {
+    var chars = Array.from(text);
+    if (chars.length <= 220) return text;
+    return chars.slice(0, 200).join("").replace(/#\d*$|\s+$/u, "") + "…";
+  }
+
+  function renderClusterDossierBody(cl, filters, outside) {
+    var backHtml = (compactClusters.matches || outside)
+      ? '<button type="button" class="cl-dos-back" data-cl-back>← ' + esc(t("report.clusters.dossier.back")) + '</button>' : "";
+    var outsideBanner = outside
+      ? '<div class="cl-dos-outside"><span>' + esc(t("report.clusters.stream.outsideFilter")) + '</span><button type="button" class="btn" data-show-in-stream>' + esc(t("report.clusters.stream.showInList")) + '</button></div>' : "";
+    var total = cl.activeReal.length + cl.activeOther.length;
+    var actionBtns = total ? '<button type="button" class="btn btn-primary" data-filter-rel="' + esc(cl.key) + '">' + esc(t("report.rw.viewInIssues", { count:total })) + '</button>' : "";
+    if (cl.gap.length && cl.gap.length !== total) {
+      actionBtns += '<button type="button" class="btn" data-only-gaps data-filter-rel="' + esc(cl.key) + '">' +
+        esc(t("report.clusters.dossier.viewGaps", {count:cl.gap.length})) + '</button>';
+    }
+    var reasonExpanded = Boolean(EXPANDED_REASON_KEYS[cl.key]);
+    var preview = reasonPreview(cl.reason);
+    var reasonHtml = '<div class="cl-reason-box"><div class="cl-sec-title">' + esc(t("report.clusters.dossier.rootCause")) + '</div>' +
+      '<p class="cl-reason-text">' + fmtReasonWithRefs(reasonExpanded ? cl.reason : preview) + '</p>' +
+      (preview !== cl.reason ? '<button type="button" class="cl-reason-toggle" aria-expanded="' + reasonExpanded + '" data-toggle-reason="' + esc(cl.key) + '">' +
+        esc(t(reasonExpanded ? "report.rw.collapseReason" : "report.rw.expandReason")) + '</button>' : '') + '</div>';
+
+    function renderActiveRow(rec) {
+      var issUrl = "https://github.com/pingcap/tidb/issues/" + rec.number;
+      var sevPill = rec.severity !== "N/A"
+        ? '<span class="sev-badge ' + (SEV_CLS[rec.severity] || "sev-na") + '">' + esc(t("report.enums.severityShort." + rec.severity)) + '</span>'
+        : "";
+      var catPill = '<span class="badge ' + (BADGE_CLS[rec.cat] || "badge-other") + '">' + esc(t("report.enums.catShort." + rec.cat)) + '</span>';
+      var custTag = rec.is_customer ? '<span class="tag-mini tag-cust">' + esc(t("report.table.tagCustomer")) + '</span>' : "";
+      var prHtml = (rec.prs || []).map(formatPrChip).join("");
+      var otherGroups = (CLUSTERS_BY_MEMBER[rec.number] || []).filter(function(other) { return other !== cl; });
+      var overlapHtml = otherGroups.map(function(other) {
+        var oTitle = other.title;
+        return '<button type="button" class="cl-overlap-btn" data-hop-cluster="' + esc(other.key) + '" title="' + esc(oTitle) + '">' + esc(t("report.rw.alsoIn") + " " + (oTitle.length > 26 ? oTitle.slice(0, 25) + "…" : oTitle)) + '</button>';
+      }).join("");
+      var subrow = (prHtml || overlapHtml) ? '<div class="cl-mem-subrow">' + prHtml + overlapHtml + '</div>' : "";
+      var matched = !outside && (filters.sub || filters.high || filters.customer) &&
+        (filters.scope === "all" || isRealBugCat(rec.cat)) && memberMatches(rec, filters);
+      return '<div class="cl-mem-row' + (matched ? ' match' : '') + '" data-member="' + rec.number + '">' +
+        '<div><a class="id-num-link" href="' + issUrl + '" target="_blank" rel="noopener">#' + rec.number + ICONS.ext + '</a></div>' +
+        '<div><button type="button" class="cl-mem-title-btn" data-edit-issue="' + rec.number + '" title="' + esc(t("report.rw.openMemberDrawer")) + '">' + fmtInlineCode(rec.title) + '</button>' + subrow + '</div>' +
+        '<div class="cl-mem-badges">' + custTag + sevPill + catPill + '</div>' +
+      '</div>';
+    }
+
+    function renderHistory(meta) {
+      var state = t("report.clusters.dossier." + meta.state);
+      var info = [meta.title, meta.archive_reason, (meta.archived_at || "").slice(0,10)].filter(Boolean);
+      return '<div class="cl-mem-row is-hist"><a class="id-num-link" href="https://github.com/pingcap/tidb/issues/' + meta.number +
+        '" target="_blank" rel="noopener">#' + meta.number + ICONS.ext + '</a><span>' + esc(info.join(" · ")) +
+        '</span><span class="tag-mini">' + esc(state) + '</span></div>';
+    }
+
+    function section(key, records, format) {
+      if (!records.length) return "";
+      return '<section><h4 class="cl-sec-title">' + esc(t("report.clusters.dossier." + key, { count:records.length })) +
+        '</h4><div class="cl-mem-list">' + records.map(format).join("") + '</div></section>';
+    }
+    return '<div class="cl-dossier-body">' + backHtml + outsideBanner +
+      '<div><h3 class="cl-dos-title" tabindex="-1">' + esc(cl.title) + '</h3>' +
+      '<div class="cl-dos-slug-row"><button type="button" class="cl-slug-copy" data-copy-slug="' + esc(cl.key) +
+      '" title="' + esc(cl.key) + '">' + ICONS.copy + esc(t("report.rw.copySlug")) + '</button>' +
+      '<span>' + esc(clusterCounts(cl)) + '</span>' + severitySummary(cl) +
+      '<span title="' + esc(t("report.clusters.stream.definition")) + '">' + esc(coverage(cl)) + '</span></div></div>' +
+      reasonHtml + section("missing", cl.gap, renderActiveRow) + section("covered", cl.covered, renderActiveRow) +
+      section("secActiveOther", cl.activeOther, renderActiveRow) + section("history", cl.history, renderHistory) +
+      '<div class="cl-dos-btns">' + actionBtns + '</div></div>';
+  }
+
+  function clusterFilters() {
+    return {
+      ...CLUSTER_QUICK,
+      sub: CLUSTER_SUB_FILTER, scope: document.getElementById("clusterScopeSel").value,
+      sort: document.getElementById("clusterSortSel").value,
+      q: document.getElementById("clusterQ").value.trim().toLowerCase()
+    };
+  }
+
+  function resetClustersFilters() {
+    document.getElementById("clusterScopeSel").value = "multi_real";
+    CLUSTER_SUB_FILTER = "";
+    Object.keys(CLUSTER_QUICK).forEach(key => CLUSTER_QUICK[key] = false);
+    document.getElementById("clusterQ").value = "";
+  }
+
+  function applyClusterFilters() {
+    directListReturn = false;
+    updateClusters(true);
+  }
+
+  // Resolve the route once against the current catalog before drawing it.
+  // Explicit links may be outside the results until the user edits filters.
+  function updateClusters(filtersChanged = false) {
+    var filters = clusterFilters();
+    var result = queryClusters(CLUSTER_ITEMS, filters, window.REPORT_DATASET.enums.subsystems);
+    var rows = result.rows;
+    var requested = CLUSTER_BY_KEY[clusterNav.opened];
+    var unavailable = clusterNav.opened && !requested;
+    if (filtersChanged && !rows.includes(requested)) requested = null;
+    var cursor = CLUSTER_BY_KEY[clusterNav.cursor];
+    if (filtersChanged || unavailable || !rows.includes(cursor)) {
+      clusterNav = clusterPosition(requested?.key);
+      cursor = rows.includes(requested) ? requested : null;
+    }
+    syncUrlState();
+    renderClustersView({filters, result, requested, cursor, unavailable});
+  }
+
+  function renderClustersView({filters, result, requested, cursor, unavailable}) {
+    var rows = result.rows;
+    var mobileDetail = compactClusters.matches && Boolean(requested);
+    var preview = compactClusters.matches ? requested :
+      (clusterNav.previewing && cursor) || requested || rows[0];
+    var outside = preview && !rows.includes(preview);
+    var tabStop = cursor || rows[0];
+    document.getElementById("viewClustersSection").classList.toggle("detail-only", mobileDetail);
+    document.getElementById("clusterNotice").hidden = !unavailable;
+    document.getElementById("pageSub").textContent = t("report.clusters.stream.summary", result.summary);
+    document.getElementById("clusterCountTxt").textContent = t("report.clusters.stream.count", {
+      matched: rows.length, scoped: result.scoped
+    });
+    updateSearchInputAffordances("clusterQ", "clusterQKbdHint", "clusterQClearBtn");
+    var labels = {multi_real:"scopeMulti", any_real:"scopeAnyReal", all:"scopeAll"};
+    for (var option of document.getElementById("clusterScopeSel").options) {
+      option.textContent = t("report.clusters.toolbar." + labels[option.value], {
+        count: CLUSTER_ITEMS.filter(c => inClusterScope(c, option.value)).length
+      });
+    }
+    var subSelect = document.getElementById("clusterSub");
+    subSelect.innerHTML = '<option value="">' + esc(t("report.filters.subAll")) + '</option>' +
+      window.REPORT_DATASET.enums.subsystems.map(sub => '<option value="' + esc(sub) + '">' + esc(t("report.enums.subsystem." + sub)) + '</option>').join("");
+    subSelect.value = filters.sub;
+    document.getElementById("clusterDistribution").innerHTML = result.distribution.map(function(d) {
+      return '<button type="button" data-cl-sub="' + esc(d.sub) + '" aria-pressed="' + (filters.sub === d.sub) + '">' +
+        '<span>' + esc(t("report.enums.subsystem." + d.sub)) + '</span><meter aria-hidden="true" min="0" max="' +
+        Math.max(1, result.distribution[0].groups) + '" value="' + d.groups + '"></meter>' +
+        '<span>' + esc(t("report.clusters.stream.lane", d)) + '</span></button>';
+    }).join("");
+    var chips = [];
+    if (filters.scope !== "multi_real") chips.push(filterChip("cscope", document.getElementById("clusterScopeSel").selectedOptions[0].textContent));
+    if (filters.sub) chips.push(filterChip("csub", t("report.enums.subsystem." + filters.sub)));
+    document.querySelectorAll("[data-cl-quick]").forEach(function(btn) {
+      var key = btn.dataset.clQuick;
+      btn.setAttribute("aria-pressed", String(filters[key]));
+      if (key === "gap" || key === "zero_pr") btn.textContent = t("report.clusters.toolbar." + key, {count:key === "gap" ? result.gaps : result.zero});
+      if (filters[key]) chips.push(filterChip("cq_" + key, btn.textContent));
+    });
+    if (filters.q) chips.push(filterChip("cq", document.getElementById("clusterQ").value.trim()));
+    document.getElementById("clustersActiveChips").innerHTML = chips.join("") + (chips.length ?
+      '<button type="button" class="reset-link-btn" id="resetClustersBtn">' + esc(t("report.filters.resetAll")) + '</button>' : "");
+    var list = document.getElementById("clusterStreamList");
+    var previousRow = list.contains(document.activeElement);
+    list.innerHTML = rows.map(function(c) {
+      var sub = c.primarySub ? esc(t("report.enums.subsystem." + c.primarySub)) : "";
+      return '<button type="button" role="option" aria-selected="false" tabindex="' + (tabStop === c ? 0 : -1) +
+        '" class="cl-stream-item" data-select-cluster="' + esc(c.key) + '">' +
+        '<span class="cl-st-top"><span class="cl-st-title">' + esc(c.title) + '</span>' +
+        '<span class="cl-st-count">' + esc(clusterCounts(c)) + '</span></span>' +
+        '<span class="cl-st-bottom">' + severitySummary(c) + '<span>' + sub + '</span>' +
+        '<span class="' + (c.gap.length ? 'cl-st-nopr' : '') + '">' + esc(coverage(c)) + '</span></span></button>';
+    }).join("");
+    list.hidden = !rows.length;
+    document.getElementById("clusterEmpty").hidden = !!rows.length;
+    document.getElementById("searchAllClusters").hidden = !filters.q || filters.scope === "all";
+    renderClusterSelection(preview, filters, outside);
+    if (previousRow && !mobileDetail) restoreClusterFocus();
+  }
+
+  // Moving the cursor only updates selection and detail. Keep the focused
+  // list and filters mounted, and leave the URL and history untouched.
+  function renderClusterSelection(group, filters, outside) {
+    var list = document.getElementById("clusterStreamList");
+    var previous = list.querySelector('[aria-selected="true"]');
+    if (previous) previous.setAttribute("aria-selected", "false");
+    if (group && !outside) {
+      list.querySelector('[data-select-cluster="' + CSS.escape(group.key) + '"]').setAttribute("aria-selected", "true");
+    }
+    var pane = document.getElementById("clusterDetailPane");
+    var changed = pane.dataset.key !== group?.key;
+    pane.dataset.key = group?.key || "";
+    pane.hidden = !group;
+    pane.innerHTML = group ? renderClusterDossierBody(group, filters, outside) : "";
+    if (changed) pane.scrollTop = 0;
+  }
+
+  function severitySummary(c) {
+    return c.worst ? '<span class="sev-badge ' + SEV_CLS[c.worst] + '">' +
+      esc(t("report.enums.severityShort." + c.worst)) + ' ×' + c.worstCount + '</span>' : "";
+  }
+
+  function focusClusterCursor() {
+    var row = document.querySelector('.cl-stream-item[tabindex="0"]');
+    if (!row) return;
+    row.focus({preventScroll:true});
+    row.scrollIntoView({block:"nearest"});
+  }
+
+  // A remembered tab stop need not be in the viewport the user left.
+  function restoreClusterFocus() {
+    var row = document.querySelector('.cl-stream-item[tabindex="0"]');
+    if (!row) return;
+    var rect = row.getBoundingClientRect();
+    if (rect.bottom > 0 && rect.top < window.innerHeight) row.focus({preventScroll:true});
+  }
+
+  function revealClusterDetail() {
+    var title = document.querySelector(".cl-dos-title");
+    if (!title) return;
+    var row = document.querySelector(".cl-stream-item[aria-selected=true]");
+    if (compactClusters.matches || !row) window.scrollTo(0, 0);
+    else row.scrollIntoView({block:"nearest"});
+    title.focus({preventScroll:true});
+  }
+
+  function returnToResults() {
+    // Only a direct list → detail push has a known, unchanged predecessor.
+    // After traversal the previous list may have been edited independently.
+    finishPageWork(true);
+    if (directListReturn) {
+      window.history.back();
+      return;
+    }
+    clusterNav = clusterPosition("", clusterNav.opened);
+    updateClusters();
+    focusClusterCursor();
+  }
+
+  // Relax only predicates that exclude the target. For member filters keep
+  // a compatible subset, in subsystem, severity, then customer order.
+  function showClusterInResults() {
+    var group = CLUSTER_BY_KEY[clusterNav.opened];
+    if (!group) return;
+    var filters = clusterFilters();
+    if (!inClusterScope(group, filters.scope)) {
+      filters.scope = group.activeReal.length ? "any_real" : "all";
+      document.getElementById("clusterScopeSel").value = filters.scope;
+    }
+    var kept = { scope: filters.scope };
+    for (var key of ["q", "gap", "zero_pr", "sub", "high", "customer"]) {
+      if (!filters[key]) continue;
+      if (matchesGroup(group, {...kept, [key]: filters[key]})) kept[key] = filters[key];
+      else if (key === "q") document.getElementById("clusterQ").value = "";
+      else if (key === "sub") CLUSTER_SUB_FILTER = "";
+      else CLUSTER_QUICK[key] = false;
+    }
+    clusterNav = clusterPosition(compactClusters.matches ? "" : group.key, group.key);
+    updateClusters();
+    focusClusterCursor();
   }
 
   function getPrShortChipLabel(st) {
@@ -1881,17 +2619,30 @@
     }
   }
 
+  var ACTIVE_REL_FILTER = "";
+  // Only opened belongs in the URL. The roving tab stop and arrow-key
+  // preview are local to a list and must never turn into a mobile detail.
+  function clusterPosition(opened = "", cursor = opened, previewing = false) {
+    return { opened, cursor, previewing };
+  }
+  var clusterNav = clusterPosition();
+  var CLUSTER_SUB_FILTER = "";
+  var CLUSTER_QUICK = { high: false, zero_pr: false, customer: false, gap: false };
+
   var issueSelects = {
     cat: ["catSel", "REAL_ALL"], scope: ["scopeSel", "all"], sub: ["subSel", "all"],
-    sev: ["sevSel", "all"], pr: ["prSel", "all"], ass: ["assSel", "all"],
+    sev: ["sevSel", "all"], pr: ["prSel", "all"], ass: ["assSel", "all"], relstate: ["relStateSel", "all"],
     win: ["updWindowSel", "all"], sort: ["sortSel", "num_desc"]
   };
   var prSelects = {
     stage: ["prStageSel", "ALL"], pscope: ["prScopeSel", "mainline"], ball: ["prBallSel", "all"],
     psev: ["prSevSel", "all"], psub: ["prSubSel", "all"], psort: ["prSortSel", "prio_desc"]
   };
+  var clusterSelects = {
+    cscope: ["clusterScopeSel", "multi_real"], csort: ["clusterSortSel", "impact_desc"]
+  };
 
-  var boardSelects = Object.assign({}, issueSelects, prSelects);
+  var boardSelects = Object.assign({}, issueSelects, prSelects, clusterSelects);
 
   var issueFlags = ["retriage", "unlabeled"];
 
@@ -1901,9 +2652,18 @@
     return value !== "NONE" && value === severity;
   }
 
-  function initStateFromUrl() {
+  function initStateFromUrl(position = {}) {
     var sp = new URLSearchParams(window.location.search || "");
-    if (sp.get("view") === "prs") activeView = "prs";
+    var vParam = sp.get("view");
+    if (vParam === "prs" || vParam === "clusters") activeView = vParam;
+    if (sp.get("rel") && CLUSTER_BY_KEY[sp.get("rel")]) ACTIVE_REL_FILTER = sp.get("rel");
+    clusterNav = activeView === "clusters"
+      ? clusterPosition(sp.get("cluster") || "", position.cursor, position.previewing)
+      : clusterPosition();
+    Object.keys(CLUSTER_QUICK).forEach(function(key) { CLUSTER_QUICK[key] = sp.get("cq_" + key) === "1"; });
+    var subs = window.REPORT_DATASET?.enums?.subsystems || [];
+    CLUSTER_SUB_FILTER = subs.includes(sp.get("csub")) ? sp.get("csub") : "";
+    if (CLUSTER_QUICK.zero_pr) CLUSTER_QUICK.gap = false;
     Object.entries(boardSelects).forEach(function([key, control]) {
       setSelectIfValid(control[0], sp.get(key));
     });
@@ -1932,6 +2692,7 @@
     }
     document.getElementById("q").value = sp.get("q") || "";
     document.getElementById("prQ").value = sp.get("pq") || "";
+    document.getElementById("clusterQ").value = sp.get("cq") || "";
   }
 
   function syncUrlState() {
@@ -1946,6 +2707,10 @@
     sp.delete("mdiff");
     sp.delete("msev");
     setOrDel("view", activeView, "issues");
+    setOrDel("rel", activeView === "issues" ? ACTIVE_REL_FILTER : "", "");
+    setOrDel("cluster", activeView === "clusters" ? clusterNav.opened : "", "");
+    setOrDel("csub", CLUSTER_SUB_FILTER, "");
+    sp.delete("cross");
     Object.entries(boardSelects).forEach(function([key, control]) {
       setOrDel(key, document.getElementById(control[0]).value, control[1]);
     });
@@ -1953,9 +2718,11 @@
     setOrDel("since", document.getElementById("updWindowSel").value === "custom" ? document.getElementById("sinceDate").value : "", "");
     setOrDel("q", document.getElementById("q").value.trim(), "");
     setOrDel("pq", document.getElementById("prQ").value.trim(), "");
+    setOrDel("cq", document.getElementById("clusterQ").value.trim(), "");
+    Object.keys(CLUSTER_QUICK).forEach(function(key) { setOrDel("cq_" + key, CLUSTER_QUICK[key] ? "1" : "", ""); });
     if (window.location.href !== u.href) {
       // Embedded and sandboxed reports may not allow history changes.
-      try { window.history.replaceState(null, "", u.href); } catch (_) {}
+      try { window.history.replaceState(window.history.state, "", u.href); } catch (_) {}
     }
   }
 
@@ -2084,8 +2851,10 @@
     document.getElementById("deltaPopoverBody").innerHTML = dHtml;
 
     var mainlineCnt = PR_ITEMS.filter(function(it) { return !it.st.is_cherry_pick; }).length;
+    var multiClusterCnt = CLUSTER_ITEMS.filter(c => inClusterScope(c, "multi_real")).length;
     document.getElementById("tabIssuesCnt").textContent = SCOPE_COUNTS.all;
     document.getElementById("tabPrsCnt").textContent = mainlineCnt;
+    document.getElementById("tabClustersCnt").textContent = multiClusterCnt;
     applySessionChrome();
 
     document.getElementById("optScopeAll").textContent = t("report.filters.scope.all", { count: SCOPE_COUNTS.all });
@@ -2093,10 +2862,13 @@
     document.getElementById("optScopeCust").textContent = t("report.filters.scope.customer", { count: SCOPE_COUNTS.cust });
     document.getElementById("optScopeBdr").textContent = t("report.filters.scope.borderline", { count: SCOPE_COUNTS.bdr });
     var isPR = activeView === "prs";
-    document.getElementById("workspaceTitle").textContent = t(isPR ? "report.header.prsTitle" : "report.header.issuesTitle");
-    document.getElementById("pageSub").textContent = isPR
-      ? t("report.header.prSubtitle", { mainline: mainlineCnt, backports: PR_ITEMS.length - mainlineCnt })
-      : t("report.header.subtitle", { totalCan: SCOPE_COUNTS.can, totalSup: SCOPE_COUNTS.sup });
+    var isCl = activeView === "clusters";
+    document.getElementById("workspaceTitle").textContent = t(isCl ? "report.header.clustersTitle" : (isPR ? "report.header.prsTitle" : "report.header.issuesTitle"));
+    if (!isCl) {
+      document.getElementById("pageSub").textContent = isPR
+        ? t("report.header.prSubtitle", { mainline: mainlineCnt, backports: PR_ITEMS.length - mainlineCnt })
+        : t("report.header.subtitle", { totalCan: SCOPE_COUNTS.can, totalSup: SCOPE_COUNTS.sup });
+    }
     var snapshot = document.getElementById("snapshotTime");
     snapshot.textContent = (isPR && META.pr_snapshot_utc8 || META.snapshot_utc8 || "").split(" ")[0];
     updateThemeBtnUI();
@@ -2236,14 +3008,12 @@
       cls = "pr-unknown";
     } else if (st) {
       cls = STAGE_CHIP_CLS[st.blocker_stage] || "pr-open";
-      var prefix = p.is_cherry_pick ? "CP · " : "";
-      stTxt = prefix + getPrShortChipLabel(st);
+      stTxt = getPrShortChipLabel(st);
       extraTip = "\n" + getPrBlockerDetail(st);
     } else if (p.state === "DRAFT") {
       cls = "pr-draft";
-    } else if (p.is_cherry_pick) {
-      stTxt = "CP-OPEN";
     }
+    if (p.is_cherry_pick) stTxt = "CP · " + stTxt;
 
     var tip = "[" + p.repo + "] " + p.label + " (" + p.state + "): " + p.title + extraTip;
     var linkHtml = '<a class="pr-chip ' + cls + '" href="' + safeHref(p.url) + '" target="_blank" rel="noopener" title="' + esc(tip) + '">' + iconSvg + '<span>' + esc(p.label) + ' · ' + esc(stTxt) + '</span></a>';
@@ -2284,6 +3054,7 @@
     issueFlags.forEach(function(key) { document.getElementById(key).checked = false; });
     document.getElementById("q").value = "";
     document.getElementById("sinceDate").value = "";
+    ACTIVE_REL_FILTER = "";
   }
 
   function resetPrsFilters() {
@@ -2316,6 +3087,7 @@
     var unlabeled = document.getElementById("unlabeled").checked;
     var prFilter = document.getElementById("prSel").value;
     var assFilter = document.getElementById("assSel").value;
+    var relState = document.getElementById("relStateSel").value;
     var updWin = document.getElementById("updWindowSel").value;
     var sinceDate = document.getElementById("sinceDate").value;
     var sortBy = document.getElementById("sortSel").value;
@@ -2366,6 +3138,12 @@
     if (assFilter !== "all") {
       chips.push(filterChip("ass", document.getElementById("assSel").selectedOptions[0].textContent));
     }
+    if (relState !== "all") {
+      chips.push(filterChip("relstate", document.getElementById("relStateSel").selectedOptions[0].textContent));
+    }
+    if (ACTIVE_REL_FILTER) {
+      chips.push(filterChip("rel", t("report.filters.clusterChipPrefix") + ": " + CLUSTER_BY_KEY[ACTIVE_REL_FILTER].title));
+    }
     if (updWin !== "all") {
       var wLbl = (updWin === "custom" && sinceDate) ? (t("report.filters.sincePrefix") + " " + sinceDate) : document.getElementById("updWindowSel").selectedOptions[0].textContent;
       chips.push(filterChip("win", wLbl));
@@ -2403,6 +3181,10 @@
       var hasAss = Boolean(r.assignees && r.assignees.length > 0);
       if (assFilter === "assigned" && !hasAss) return false;
       if (assFilter === "unassigned" && hasAss) return false;
+      var rels = CLUSTERS_BY_MEMBER[r.number] || [];
+      if (relState === "clustered" && !rels.length) return false;
+      if (relState === "unclustered" && rels.length) return false;
+      if (ACTIVE_REL_FILTER && !rels.some(function(g) { return g.key === ACTIVE_REL_FILTER; })) return false;
 
       if (updWin !== "all" && updWin !== "custom") {
         var days = parseInt(updWin, 10);
@@ -2422,7 +3204,8 @@
         var noteAll = typeof r.note === "string" ? r.note : r.note ? ((r.note["zh-CN"] || "") + " " + (r.note.en || "")) : "";
         var subAll = t("report.enums.subsystem." + r.subsystem, null, "zh-CN") + " " + t("report.enums.subsystem." + r.subsystem, null, "en");
         var assTxt = (r.assignees || []).map(function(a) { return "@" + a; }).join(" ");
-        var hay = ("#" + r.number + " " + r.title + " @" + r.author + " " + assTxt + " " + noteAll + " " + subAll + " " + r.subsystem + " " + r.severity + " " + r.gh_severity + " " + prText).toLowerCase();
+        var relTxt = rels.map(function(g) { return g.key + " " + g.title + " " + g.reason + " " + (g.issues || []).map(function(n) { return "#" + n; }).join(" "); }).join(" ");
+        var hay = ("#" + r.number + " " + r.title + " @" + r.author + " " + assTxt + " " + noteAll + " " + relTxt + " " + subAll + " " + r.subsystem + " " + r.severity + " " + r.gh_severity + " " + prText).toLowerCase();
         if (hay.indexOf(q) === -1) return false;
       }
       return true;
@@ -2484,7 +3267,7 @@
         '<td>' +
           '<div class="record-top"><a class="id-num-link" href="' + issUrl + '" target="_blank" rel="noopener" title="' + esc(t("report.rw.drawer.openGh")) + '">#' + r.number + ICONS.ext + '</a>' + tags + '</div>' +
           '<button type="button" class="iss-title-link" data-edit-issue="' + r.number + '" title="' + esc(actLabel) + '">' + fmtInlineCode(r.title) + '</button>' +
-          noteHtml + formatIssueRelations(r) + prWrap +
+          noteHtml + formatTab1ClusterPills(r) + prWrap +
         '</td>' +
         '<td><div class="cls-stack"><div class="cls-line">' + sevPill +
           '<span class="badge ' + (BADGE_CLS[r.cat] || "badge-other") + '" title="' + esc(t("report.enums.cat." + r.cat) + " · " + t("report.enums.diff." + r.cat)) + '">' + esc(t("report.enums.catShort." + r.cat)) + '</span>' +
@@ -2770,10 +3553,13 @@
   function renderAll() {
     renderSyncAndScopeMeta();
     if (activeView === "prs") renderPrsView();
+    else if (activeView === "clusters") updateClusters();
     else renderIssuesView();
   }
 
-  function setDatasetAndRender(ds, pendingList, hasWorkbench) {
+  function setDatasetAndRender(ds, pendingList, hasWorkbench, catalog) {
+    document.getElementById("publicReload").hidden = true;
+    window.TRIAGE_RELATION_CATALOG = hasWorkbench ? catalog : null;
     if (ds) window.REPORT_DATASET = ds;
     if (Array.isArray(pendingList)) PENDING = pendingList;
     if (typeof hasWorkbench === "boolean") {
@@ -2782,6 +3568,13 @@
       DATA_HAS_WORKBENCH = true;
     }
     rebuildDerivedIndexes();
+    if (!CLUSTER_BY_KEY[ACTIVE_REL_FILTER]) ACTIVE_REL_FILTER = "";
+    if (activeView !== "clusters") {
+      clusterNav = clusterPosition();
+      ["clusterStreamList", "clusterDetailPane", "clusterDistribution", "clusterCountTxt", "clustersActiveChips"]
+        .forEach(id => document.getElementById(id).replaceChildren());
+      document.getElementById("clusterDetailPane").removeAttribute("data-key");
+    }
     renderAll();
   }
 
@@ -2790,7 +3583,7 @@
     workbenchRevision = resp.snapshot_revision;
     capturePendingCardDrafts(document.getElementById("inboxBody"));
     EXCLUDED_ITEMS = Array.isArray(resp.excluded_issues) ? resp.excluded_issues : null;
-    setDatasetAndRender(resp.dataset, Array.isArray(resp.pending_candidates) ? resp.pending_candidates : [], true);
+    setDatasetAndRender(resp.dataset, Array.isArray(resp.pending_candidates) ? resp.pending_candidates : [], true, resp.relation_catalog);
     refreshOpenEditDrawer();
     return true;
   }
@@ -2821,30 +3614,194 @@
         }
       });
     }
-    rebuildDerivedIndexes();
+    EXPANDED_REASON_KEYS = Object.create(null);
+    directListReturn = false;
+    departedReadings.clear();
+    clusterNav = clusterPosition();
+    if (activeView !== "issues") {
+      document.getElementById("tbody").replaceChildren();
+      document.getElementById("issuesActiveChips").replaceChildren();
+    }
+    setDatasetAndRender(ds, [], false);
+    reloadPublicDataset();
+  }
+
+  function reloadPublicDataset() {
+    document.getElementById("publicReload").hidden = true;
     var dropEpoch = sessionEpoch;
     fetch(appUrl("./api/dataset.json"), { cache: "no-store" })
       .then(function(res) { return res.ok ? res.json() : null; })
       .then(function(pubDs) {
-        if (!pubDs || dropEpoch !== sessionEpoch || CAN_TRIAGE) return;
+        if (dropEpoch !== sessionEpoch || CAN_TRIAGE) return;
+        if (!Array.isArray(pubDs?.records)) throw new Error("Invalid public dataset");
         setDatasetAndRender(pubDs, [], false);
         refreshOpenEditDrawer();
       })
-      .catch(function() {});
+      .catch(function() {
+        if (dropEpoch === sessionEpoch && !CAN_TRIAGE) document.getElementById("publicReload").hidden = false;
+      });
+  }
+  document.getElementById("retryPublic").addEventListener("click", reloadPublicDataset);
+
+  // URLs own routes. Both push and traversal leave their source reading
+  // in this document only. Reload can resume just the current entry.
+  var initialReading = window.history.state?.reading;
+  var boardIndex = window.history.state?.boardIndex ?? 0;
+  var departedReadings = new Map();
+  var directListReturn = false;
+  var undoingTraversal = false;
+  var pendingSearch = null;
+  var locateFrame = null;
+  if (/^https?:$/.test(window.location.protocol)) {
+    try {
+      window.history.replaceState({boardIndex}, "");
+      window.history.scrollRestoration = "manual";
+    } catch (_) {} // Embedded reports may disallow history changes.
   }
 
+  function finishPageWork(commitSearch) {
+    if (locateFrame !== null) cancelAnimationFrame(locateFrame);
+    locateFrame = null;
+    var search = pendingSearch;
+    pendingSearch = null;
+    if (search) {
+      clearTimeout(search.timer);
+      if (commitSearch) search.render();
+    }
+  }
+
+  // Identify the originating action across a redraw without keeping DOM
+  // nodes, localized labels or database records in browser history.
+  function detailActionKey(button) {
+    var data = button.dataset;
+    var member = button.closest("[data-member]")?.dataset.member;
+    if (data.hopCluster) return member + ":cluster:" + data.hopCluster;
+    if (data.prKey) return member + ":pr:" + data.prKey;
+    if (data.filterRel) return (data.onlyGaps != null ? "gaps:" : "issues:") + data.filterRel;
+    return "";
+  }
+
+  function captureReading(row) {
+    var viewport = {y: window.scrollY, compact: compactClusters.matches};
+    if (activeView !== "clusters") return viewport;
+    var source = clusterNav;
+    // Row activation commits a preview. Links inside a preview retain it.
+    if (row) {
+      source = clusterNav.opened ? clusterPosition(clusterNav.opened)
+        : clusterPosition("", row, clusterNav.previewing);
+    }
+    var pane = document.getElementById("clusterDetailPane");
+    return {
+      ...viewport, paneY: pane.scrollTop,
+      action: pane.contains(document.activeElement) ? detailActionKey(document.activeElement) : "",
+      cursor: source.cursor, previewing: source.previewing
+    };
+  }
+
+  // Only accepted transitions reach this point. Capture the live source
+  // before closing drawers, changing controls or rendering the destination.
+  function leaveBoard(destination) {
+    finishPageWork(Boolean(destination));
+    directListReturn = false;
+    departedReadings.set(boardIndex, captureReading(destination?.row));
+    closeBoardDrawers();
+  }
+
+  function pushBoardEntry(destination) {
+    if (!/^https?:$/.test(window.location.protocol)) return;
+    try {
+      window.history.pushState({boardIndex: boardIndex + 1}, "");
+    } catch (_) { return; }
+    directListReturn = activeView === "clusters" && !clusterNav.opened && Boolean(destination.row);
+    // A new branch replaces every forward entry, including reused indices.
+    for (var index of departedReadings.keys()) {
+      if (index > boardIndex) departedReadings.delete(index);
+    }
+    boardIndex++;
+  }
+
+  function navigateBoard(view, destination = {}) {
+    if (undoingTraversal || (destination.cluster && !CLUSTER_BY_KEY[destination.cluster])) return;
+    leaveBoard(destination);
+    var sameDetail = activeView === view && destination.cluster && clusterNav.opened === destination.cluster;
+    if (!sameDetail) pushBoardEntry(destination);
+    clusterNav = clusterPosition(destination.cluster);
+    if (destination.configure) destination.configure();
+    switchView(view);
+    if (destination.cluster) revealClusterDetail();
+    else if (destination.locate) flashAndScrollRow(destination.locate);
+    else window.scrollTo(0, 0);
+  }
+
+  function restoreBoardEntry(position = {}) {
+    SiteI18n.syncUrlLocale();
+    resetBoardSelects(boardSelects);
+    resetIssuesFilters();
+    resetClustersFilters();
+    activeView = "issues";
+    var sameLayout = position.compact === compactClusters.matches;
+    initStateFromUrl(sameLayout ? position : {cursor: position.cursor});
+    switchView(activeView);
+    window.scrollTo(0, sameLayout ? position.y : 0);
+    if (activeView !== "clusters") return;
+    var pane = document.getElementById("clusterDetailPane");
+    pane.scrollTop = sameLayout ? position.paneY : 0;
+    // Pixel offsets only apply in the layout where they were recorded.
+    if (!sameLayout) {
+      if (clusterNav.opened) revealClusterDetail();
+      else if (clusterNav.cursor) focusClusterCursor();
+    } else if (clusterNav.opened && !clusterNav.previewing) {
+      var target = position.action && Array.from(pane.querySelectorAll("button"))
+        .find(button => detailActionKey(button) === position.action);
+      (target || pane.querySelector(".cl-dos-title"))?.focus({preventScroll:true});
+    } else if (clusterNav.cursor) {
+      restoreClusterFocus();
+    }
+  }
+
+  window.addEventListener("popstate", function(event) {
+    var entry = event.state || {};
+    var delta = boardIndex - entry.boardIndex;
+    if (undoingTraversal && delta === 0) {
+      undoingTraversal = false;
+      return;
+    }
+    if (editingIssueNum && hasUnsavedEdit() && !window.confirm(t("report.rw.discardEdit", {num:editingIssueNum}))) {
+      // popstate runs after the browser has moved. Traverse back to the
+      // untouched source entry, without truncating either side of history.
+      if (delta) {
+        undoingTraversal = true;
+        window.history.go(delta);
+      }
+      return;
+    }
+    leaveBoard();
+    boardIndex = entry.boardIndex ?? 0;
+    restoreBoardEntry(departedReadings.get(boardIndex));
+    departedReadings.delete(boardIndex);
+  });
+
+  // Save the current entry before reload. By pagehide Chromium has
+  // already chosen the history state for the replacement document.
+  window.addEventListener("beforeunload", function() {
+    if (window.history.state?.boardIndex !== boardIndex) return;
+    try {
+      window.history.replaceState({...window.history.state, reading: captureReading()}, "");
+    } catch (_) {} // Embedded reports may disallow history changes.
+  });
+
   function switchView(nextView) {
-    activeView = nextView === "prs" ? "prs" : "issues";
+    activeView = (nextView === "prs" || nextView === "clusters") ? nextView : "issues";
     document.getElementById("viewIssuesSection").hidden = (activeView !== "issues");
     document.getElementById("viewPrsSection").hidden = (activeView !== "prs");
-    var issBtn = document.getElementById("tabIssuesBtn");
-    var prsBtn = document.getElementById("tabPrsBtn");
-    issBtn.classList.toggle("active", activeView === "issues");
-    issBtn.setAttribute("aria-selected", activeView === "issues" ? "true" : "false");
-    prsBtn.classList.toggle("active", activeView === "prs");
-    prsBtn.setAttribute("aria-selected", activeView === "prs" ? "true" : "false");
-    issBtn.tabIndex = activeView === "issues" ? 0 : -1;
-    prsBtn.tabIndex = activeView === "prs" ? 0 : -1;
+    document.getElementById("viewClustersSection").hidden = (activeView !== "clusters");
+    [["issues", "tabIssuesBtn"], ["prs", "tabPrsBtn"], ["clusters", "tabClustersBtn"]].forEach(function(pair) {
+      var btn = document.getElementById(pair[1]);
+      var on = activeView === pair[0];
+      btn.classList.toggle("active", on);
+      btn.setAttribute("aria-selected", on ? "true" : "false");
+      btn.tabIndex = on ? 0 : -1;
+    });
     renderAll();
   }
 
@@ -2853,7 +3810,8 @@
   }
 
   function flashAndScrollRow(selector) {
-    requestAnimationFrame(function() {
+    locateFrame = requestAnimationFrame(function() {
+      locateFrame = null;
       var row = document.querySelector(selector);
       if (!row) return;
       var target = row.querySelector("[data-edit-issue], a.id-num-link");
@@ -2865,14 +3823,21 @@
     });
   }
 
-  document.getElementById("tabIssuesBtn").addEventListener("click", function() { switchView("issues"); });
-  document.getElementById("tabPrsBtn").addEventListener("click", function() { switchView("prs"); });
+  function navigateTab(next) {
+    if (activeView === next) return;
+    navigateBoard(next);
+  }
+  document.querySelectorAll(".view-tab").forEach(btn => btn.addEventListener("click", () => navigateTab(btn.dataset.view)));
 
   document.querySelector(".view-tabs").addEventListener("keydown", function(e) {
     if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
     e.preventDefault();
-    var next = e.key === "Home" ? "issues" : e.key === "End" ? "prs" : activeView === "issues" ? "prs" : "issues";
-    switchView(next);
+    var order = ["issues", "prs", "clusters"];
+    var idx = order.indexOf(activeView);
+    var next = e.key === "Home" ? order[0] : e.key === "End" ? order[order.length - 1]
+      : e.key === "ArrowRight" ? order[(idx + 1) % order.length]
+      : order[(idx - 1 + order.length) % order.length];
+    navigateTab(next);
     document.querySelector('.view-tab[data-view="' + next + '"]').focus();
   });
 
@@ -2927,14 +3892,17 @@
 
   // Debounced search & clear buttons
   function bindSearchInput(inputId, clearId, renderFn) {
-    var searchDebounceTimer;
     var inp = document.getElementById(inputId);
     var clr = document.getElementById(clearId);
     inp.addEventListener("input", function() {
-      if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
-      searchDebounceTimer = setTimeout(renderFn, 75);
+      finishPageWork(false);
+      pendingSearch = {render: renderFn, timer: setTimeout(function() {
+        pendingSearch = null;
+        renderFn();
+      }, 75)};
     });
     clr.addEventListener("click", function() {
+      finishPageWork(false);
       inp.value = "";
       renderFn();
       inp.focus();
@@ -2942,12 +3910,37 @@
   }
   bindSearchInput("q", "qClearBtn", renderIssuesView);
   bindSearchInput("prQ", "prQClearBtn", renderPrsView);
+  bindSearchInput("clusterQ", "clusterQClearBtn", applyClusterFilters);
 
-  ["catSel", "scopeSel", "subSel", "sevSel", "prSel", "assSel", "updWindowSel", "sinceDate", "sortSel"].concat(issueFlags).forEach(function(id) {
+  ["catSel", "scopeSel", "subSel", "sevSel", "prSel", "assSel", "relStateSel", "updWindowSel", "sinceDate", "sortSel"].concat(issueFlags).forEach(function(id) {
     document.getElementById(id).addEventListener("change", renderIssuesView);
   });
   ["prStageSel", "prScopeSel", "prBallSel", "prSevSel", "prSubSel", "prSortSel"].forEach(function(id) {
     document.getElementById(id).addEventListener("change", renderPrsView);
+  });
+  ["clusterScopeSel", "clusterSortSel"].forEach(function(id) {
+    document.getElementById(id).addEventListener("change", applyClusterFilters);
+  });
+
+  document.getElementById("clusterSub").addEventListener("change", function() {
+    CLUSTER_SUB_FILTER = this.value;
+    applyClusterFilters();
+  });
+  document.getElementById("clusterFilterToggle").addEventListener("click", function() {
+    var expanded = document.getElementById("clusterOptions").classList.toggle("expanded");
+    this.setAttribute("aria-expanded", String(expanded));
+  });
+  document.getElementById("clusterStreamList").addEventListener("keydown", function(e) {
+    if (!["ArrowDown","ArrowUp","Home","End"].includes(e.key)) return;
+    e.preventDefault();
+    var row = e.key === "Home" ? this.firstElementChild : e.key === "End" ? this.lastElementChild :
+      e.key === "ArrowDown" ? e.target.nextElementSibling : e.target.previousElementSibling;
+    if (!row) return;
+    this.querySelector('[tabindex="0"]').tabIndex = -1;
+    row.tabIndex = 0;
+    clusterNav = clusterPosition(clusterNav.opened, row.dataset.selectCluster, !compactClusters.matches);
+    if (clusterNav.previewing) renderClusterSelection(CLUSTER_BY_KEY[clusterNav.cursor], clusterFilters(), false);
+    focusClusterCursor();
   });
 
   document.addEventListener("click", function(e) {
@@ -2998,12 +3991,16 @@
       var field = boardSelects[key];
       if (field) document.getElementById(field[0]).value = field[1];
       else if (issueFlags.includes(key)) document.getElementById(key).checked = false;
-      else if (key === "q" || key === "pq") document.getElementById(key === "q" ? "q" : "prQ").value = "";
+      else if (key === "rel") ACTIVE_REL_FILTER = "";
+      else if (key === "csub") CLUSTER_SUB_FILTER = "";
+      else if (key.startsWith("cq_")) CLUSTER_QUICK[key.slice(3)] = false;
+      else if (key === "q" || key === "pq" || key === "cq") document.getElementById(key === "q" ? "q" : (key === "pq" ? "prQ" : "clusterQ")).value = "";
       if (key === "win") document.getElementById("sinceDate").value = "";
       if (activeView === "prs") renderPrsView();
+      else if (activeView === "clusters") applyClusterFilters();
       else renderIssuesView();
-      var chips = document.getElementById(activeView === "prs" ? "prsActiveChips" : "issuesActiveChips");
-      var next = chips.querySelector("button") || document.getElementById(activeView === "prs" ? "prQ" : "q");
+      var chips = document.getElementById(activeView === "prs" ? "prsActiveChips" : (activeView === "clusters" ? "clustersActiveChips" : "issuesActiveChips"));
+      var next = chips.querySelector("button") || document.getElementById(activeView === "prs" ? "prQ" : (activeView === "clusters" ? "clusterQ" : "q"));
       next.focus({ preventScroll: true });
       return;
     }
@@ -3021,38 +4018,124 @@
       return;
     }
 
+    var quickBtn = e.target.closest("[data-cl-quick]");
+    if (quickBtn) {
+      var key = quickBtn.dataset.clQuick;
+      CLUSTER_QUICK[key] = !CLUSTER_QUICK[key];
+      if (key === "gap") CLUSTER_QUICK.zero_pr = false;
+      if (key === "zero_pr") CLUSTER_QUICK.gap = false;
+      applyClusterFilters();
+      return;
+    }
+    var subBtn = e.target.closest("[data-cl-sub]");
+    if (subBtn) {
+      var code = subBtn.dataset.clSub;
+      CLUSTER_SUB_FILTER = CLUSTER_SUB_FILTER === code ? "" : code;
+      applyClusterFilters();
+      document.getElementById("clusterSub").focus();
+      return;
+    }
+    if (e.target.closest("[data-cl-back]")) {
+      returnToResults();
+      return;
+    }
+    if (e.target.closest("[data-show-in-stream]")) {
+      showClusterInResults();
+      return;
+    }
+    if (e.target.closest("#searchAllClusters")) {
+      var search = document.getElementById("clusterQ").value;
+      resetClustersFilters();
+      document.getElementById("clusterQ").value = search;
+      document.getElementById("clusterScopeSel").value = "all";
+      applyClusterFilters();
+      focusClusterCursor();
+      return;
+    }
+    var reason = e.target.closest("[data-toggle-reason]");
+    if (reason) {
+      var key = reason.dataset.toggleReason;
+      var expanded = EXPANDED_REASON_KEYS[key] = !EXPANDED_REASON_KEYS[key];
+      var text = CLUSTER_BY_KEY[key].reason;
+      reason.previousElementSibling.innerHTML = fmtReasonWithRefs(expanded ? text : reasonPreview(text));
+      reason.setAttribute("aria-expanded", String(expanded));
+      reason.textContent = t(expanded ? "report.rw.collapseReason" : "report.rw.expandReason");
+      return;
+    }
+    var copy = e.target.closest("[data-copy-slug]");
+    if (copy) {
+      var url = new URL(window.location.href);
+      url.searchParams.set("cluster", copy.dataset.copySlug);
+      Promise.resolve().then(() => navigator.clipboard.writeText(url.href))
+        .then(() => showToast(t("report.rw.slugCopied")), () => showToast(t("report.clusters.copyFailed"), "error"));
+      return;
+    }
+    if (e.target.closest("#resetClustersBtn, #emptyResetClustersBtn")) {
+      resetClustersFilters();
+      applyClusterFilters();
+      document.getElementById("clusterQ").focus();
+      return;
+    }
+    var editTarget = e.target.closest("[data-edit-issue]");
+    var clusterTarget = e.target.closest("[data-select-cluster], [data-open-cluster], [data-hop-cluster]");
+    var filterRelBtn = e.target.closest("[data-filter-rel]");
+    var jump = e.target.closest("[data-jump-pr], [data-jump-issue]");
+    if (editingIssueNum && (editTarget || clusterTarget || filterRelBtn || jump)) {
+      if (editTarget && Number(editTarget.dataset.editIssue) === editingIssueNum) return;
+      if (hasUnsavedEdit() && !window.confirm(t("report.rw.discardEdit", { num: editingIssueNum }))) return;
+    }
+    if (clusterTarget) {
+      var attrs = clusterTarget.dataset;
+      navigateBoard("clusters", {
+        cluster: attrs.selectCluster || attrs.openCluster || attrs.hopCluster,
+        row: attrs.selectCluster
+      });
+      return;
+    }
+    if (filterRelBtn) {
+      navigateBoard("issues", {
+        configure() {
+          resetIssuesFilters();
+          var gaps = filterRelBtn.hasAttribute("data-only-gaps");
+          document.getElementById("catSel").value = gaps ? "REAL_ALL" : "ALL";
+          if (gaps) document.getElementById("prSel").value = "unclaimed";
+          ACTIVE_REL_FILTER = filterRelBtn.dataset.filterRel;
+        }
+      });
+      return;
+    }
+
     var jumpPrBtn = e.target.closest("[data-jump-pr]");
     if (jumpPrBtn) {
-      var prLbl = jumpPrBtn.getAttribute("data-jump-pr");
       var prKey = jumpPrBtn.getAttribute("data-pr-key");
-      var isCp = jumpPrBtn.getAttribute("data-is-cp") === "1";
-      closeEditDrawer();
-      closeInboxDrawer();
-      var allOpen = isCp || document.getElementById("prScopeSel").value === "all_open";
-      resetPrsFilters();
-      if (allOpen) document.getElementById("prScopeSel").value = "all_open";
-      document.getElementById("prQ").value = prLbl;
-      switchView("prs");
-      if (prKey) flashAndScrollRow('[data-pr-row="' + CSS.escape(prKey) + '"]');
+      navigateBoard("prs", {
+        locate: prKey && '[data-pr-row="' + CSS.escape(prKey) + '"]',
+        configure() {
+          var allOpen = jumpPrBtn.getAttribute("data-is-cp") === "1" || document.getElementById("prScopeSel").value === "all_open";
+          resetPrsFilters();
+          if (allOpen) document.getElementById("prScopeSel").value = "all_open";
+          document.getElementById("prQ").value = jumpPrBtn.getAttribute("data-jump-pr");
+        }
+      });
       return;
     }
 
     var jumpIssBtn = e.target.closest("[data-jump-issue]");
     if (jumpIssBtn) {
       var issNum = jumpIssBtn.getAttribute("data-jump-issue");
-      closeEditDrawer();
-      closeInboxDrawer();
-      resetIssuesFilters();
-      document.getElementById("catSel").value = "ALL";
-      document.getElementById("q").value = "#" + issNum;
-      switchView("issues");
-      flashAndScrollRow('[data-issue-row="' + issNum + '"]');
+      navigateBoard("issues", {
+        locate: '[data-issue-row="' + issNum + '"]',
+        configure() {
+          resetIssuesFilters();
+          document.getElementById("catSel").value = "ALL";
+          document.getElementById("q").value = "#" + issNum;
+        }
+      });
       return;
     }
 
-    var editBtn = e.target.closest("[data-edit-issue]");
-    if (editBtn) {
-      openEditDrawer(parseInt(editBtn.getAttribute("data-edit-issue"), 10), false, editBtn);
+    if (editTarget) {
+      openEditDrawer(Number(editTarget.dataset.editIssue), editTarget);
     }
   });
 
@@ -3072,13 +4155,31 @@
   // Resolve the same control even when a snapshot or language change replaces its DOM node.
   function rememberControl(el) {
     if (!el || el === document.body) return null;
-    var scope = el.closest("dialog") || document;
+    var scope = el.closest('dialog, [role="tabpanel"]') || document;
     var selector = "";
     if (el.id) selector = "#" + CSS.escape(el.id);
-    else if (el.hasAttribute("data-edit-issue")) selector = '[data-edit-issue="' + CSS.escape(el.dataset.editIssue) + '"]';
-    else if (el.hasAttribute("data-pr-key")) selector = 'button[data-pr-key="' + CSS.escape(el.dataset.prKey) + '"]';
+    else if (el.hasAttribute("data-open-cluster")) selector = '[data-open-cluster="' + CSS.escape(el.dataset.openCluster) + '"]';
+    else if (el.matches(".ed-rel-details > summary")) selector = ".ed-rel-details > summary";
+    else if (el.hasAttribute("data-edit-issue")) {
+      // A reason link and a member title can both point to the same issue.
+      var prefix = el.closest(".cl-reason-text") ? ".cl-reason-text " : "";
+      if (el.matches(".cl-mem-title-btn")) prefix = ".cl-mem-title-btn";
+      selector = prefix + '[data-edit-issue="' + CSS.escape(el.dataset.editIssue) + '"]';
+    } else if (el.hasAttribute("data-pr-key")) selector = 'button[data-pr-key="' + CSS.escape(el.dataset.prKey) + '"]';
     else if (el.hasAttribute("href")) selector = 'a[href="' + CSS.escape(el.getAttribute("href")) + '"]';
 
+    var pane = el.closest("#clusterDetailPane");
+    if (pane && selector) {
+      var group = pane.dataset.key;
+      return () => (pane.dataset.key === group && pane.querySelector(selector)) ||
+        scope.querySelector('.cl-stream-item[tabindex="0"]');
+    }
+    var reason = el.closest("[data-reason-group]");
+    if (reason && selector) {
+      selector = '[data-reason-group="' + CSS.escape(reason.dataset.reasonGroup) + '"] ' + selector;
+      return () => el.isConnected ? el : scope.querySelector(selector) || scope.querySelector(".ed-rel-details > summary");
+    }
+    if (el.closest(".ed-rel-line") && selector) selector = ".ed-rel-line " + selector;
     var card = el.closest(".pend-card");
     if (card && !el.id) {
       var key = ["data-pend-num", "data-retriage-num", "data-ex-num"].find(function(attr) { return card.hasAttribute(attr); });
@@ -3113,7 +4214,7 @@
     syncBodyDrawerLock();
   }
 
-  function hideDrawer(id) {
+  function hideDrawer(id, options) {
     var dialog = document.getElementById(id);
     if (dialog.hidden) return;
     var wasActive = dialog === activeDrawer();
@@ -3122,7 +4223,7 @@
     dialog.close();
     dialog.hidden = true;
     syncBodyDrawerLock();
-    if (!wasActive) return;
+    if (!wasActive || options?.restoreFocus === false) return;
     var parent = activeDrawer();
     // A successful mutation can rebuild the issue list in this same turn.
     queueMicrotask(function() {
@@ -3307,15 +4408,22 @@
       fact("sectionFlags", flags.join(" · ") || "—") + '</dl><h3>' + esc(t("report.rw.drawer.rootCause")) + '</h3>' + notes;
   }
 
-  function syncOpenEditDrawerSessionUI(resetExcludeDraft) {
+  function syncOpenEditDrawerSessionUI() {
     if (!editingIssueNum) return;
     var rec = DATA.find(function(r) { return r.number === editingIssueNum; });
     if (!rec) return;
     var canEdit = canSubmitEditDraft();
     var relations = document.getElementById("editIssueRelations");
-    var relationHtml = formatIssueRelations(rec);
-    relations.innerHTML = relationHtml;
-    relations.hidden = !relationHtml;
+    var relationHtml = renderEditDrawerRelationsStrip(rec);
+    var sameIssue = relations.issueNumber === rec.number;
+    if (!sameIssue || relations.renderedHtml !== relationHtml) {
+      var expanded = sameIssue && relations.querySelector("details")?.open;
+      relations.innerHTML = relationHtml;
+      relations.issueNumber = rec.number;
+      relations.renderedHtml = relationHtml;
+      relations.hidden = !relationHtml;
+      if (expanded && relationHtml) relations.querySelector("details").open = true;
+    }
     document.getElementById("editDrawerTitle").textContent = canEdit
       ? t("report.rw.drawer.title", { num: editingIssueNum })
       : t("report.rw.drawer.inspectTitle", { num: editingIssueNum });
@@ -3334,20 +4442,8 @@
 
     var exZone = document.getElementById("editExcludeZone");
     var canNote = document.getElementById("editCanonicalNote");
-    if (canEdit && !rec.is_canonical) {
-      exZone.hidden = false;
-      if (resetExcludeDraft) {
-        exZone.open = false;
-        document.getElementById("edExcludeReason").value = "";
-      }
-      canNote.hidden = true;
-    } else if (canEdit && rec.is_canonical) {
-      exZone.hidden = true;
-      canNote.hidden = false;
-    } else {
-      exZone.hidden = true;
-      canNote.hidden = true;
-    }
+    exZone.hidden = !canEdit || rec.is_canonical;
+    canNote.hidden = !canEdit || !rec.is_canonical;
 
     document.getElementById("resetOverrideBtn").hidden = !(canEdit && rec.manual_override);
     document.getElementById("saveOverrideBtn").hidden = !canEdit;
@@ -3366,22 +4462,26 @@
     IS_AUTHENTICATED = Boolean(SESSION.authenticated);
 
     applySessionChrome();
-    syncOpenEditDrawerSessionUI(false);
+    syncOpenEditDrawerSessionUI();
     if (!CAN_TRIAGE && !document.getElementById("inboxDrawer").hidden) {
       closeInboxDrawer();
     }
     renderAll();
   }
 
-  function openEditDrawer(num, preserveGen, opener) {
+  function openEditDrawer(num, opener) {
     var rec = DATA.find(function(r) { return r.number === num; });
     if (!rec) return;
-    if (!preserveGen) {
-      editingIssueNum = num;
-      editingDraft = CAN_TRIAGE && DATA_HAS_WORKBENCH ? editDraftFromRecord(rec) : null;
-      editDrawerGen += 1;
-    }
+    document.getElementById("editExcludeZone").open = false;
+    document.getElementById("edExcludeReason").value = "";
+    editingIssueNum = num;
+    editingDraft = CAN_TRIAGE && DATA_HAS_WORKBENCH ? editDraftFromRecord(rec) : null;
+    editDrawerGen += 1;
+    renderEditDrawer(rec);
+    showDrawer("editDrawer", opener);
+  }
 
+  function renderEditDrawer(rec) {
     var issUrl = "https://github.com/pingcap/tidb/issues/" + rec.number;
     document.getElementById("drawerGhLink").setAttribute("href", issUrl);
 
@@ -3409,15 +4509,18 @@
 
     populateEditDrawerFormFromRecord(rec);
 
-    syncOpenEditDrawerSessionUI(!preserveGen);
-    showDrawer("editDrawer", opener);
+    syncOpenEditDrawerSessionUI();
   }
 
-  function closeEditDrawer() {
+  function closeEditDrawer(options) {
     editingIssueNum = null;
     editingDraft = null;
     editDrawerGen += 1;
-    hideDrawer("editDrawer");
+    hideDrawer("editDrawer", options);
+    var relations = document.getElementById("editIssueRelations");
+    relations.issueNumber = null;
+    relations.renderedHtml = "";
+    relations.replaceChildren();
   }
 
   function clearSessionDrafts() {
@@ -3440,6 +4543,14 @@
       values[id] = el.type === "checkbox" ? el.checked : el.value;
     });
     return values;
+  }
+
+  function hasUnsavedEdit() {
+    if (!editingDraft) return false;
+    var values = readEditFormValues();
+    return (!document.getElementById("editExcludeZone").hidden && Boolean(values.edExcludeReason.trim())) || Object.keys(editingDraft.originalValues).some(function(id) {
+      return values[id] !== editingDraft.originalValues[id];
+    });
   }
 
   function restoreEditFormValues(values) {
@@ -3471,15 +4582,15 @@
       return;
     }
     if (!validReviewVersion(rec.version)) return;
-    var issueButton = document.querySelector('[data-edit-issue="' + draft.num + '"]');
-    openEditDrawer(draft.num, false, issueButton || document.getElementById("pendingInboxBtn"));
+    var issueButton = document.querySelector('[role="tabpanel"]:not([hidden]) [data-edit-issue="' + draft.num + '"]');
+    openEditDrawer(draft.num, issueButton || document.getElementById("pendingInboxBtn"));
     editingDraft = draft.binding;
     restoreEditFormValues(draft.values);
-    syncOpenEditDrawerSessionUI(false);
+    syncOpenEditDrawerSessionUI();
   }
 
-  function closeInboxDrawer() {
-    hideDrawer("inboxDrawer");
+  function closeInboxDrawer(options) {
+    hideDrawer("inboxDrawer", options);
   }
 
   function syncEditSeverityConstraints() {
@@ -3600,7 +4711,7 @@
     editDrawerGen += 1;
     editingDraft = latest;
     syncEditSeverityConstraints();
-    syncOpenEditDrawerSessionUI(false);
+    syncOpenEditDrawerSessionUI();
   }
 
   document.getElementById("editReviewLatestBtn").addEventListener("click", function() {
@@ -3672,7 +4783,7 @@
     PENDING = [];
     EXCLUDED_ITEMS = null;
     closeInboxDrawer();
-    syncOpenEditDrawerSessionUI(false);
+    syncOpenEditDrawerSessionUI();
     renderAll();
     return apiFetch("./api/state").then(function(resp) {
       if (epoch !== sessionEpoch || !CAN_TRIAGE) return;
@@ -3708,7 +4819,7 @@
     var excludeOpen = document.getElementById("editExcludeZone").open;
     if (!editingDraft && CAN_TRIAGE && DATA_HAS_WORKBENCH) editingDraft = editDraftFromRecord(rec);
     focusAfterDrawerRender(document.getElementById("editDrawer"), function() {
-      openEditDrawer(editingIssueNum, true);
+      renderEditDrawer(rec);
       if (values) restoreEditFormValues(values);
       document.getElementById("editExcludeZone").open = excludeOpen;
     });
@@ -4170,7 +5281,7 @@
       if (rCard) {
         var rNum = parseInt(rCard.getAttribute("data-retriage-num"), 10);
         if (e.target.closest(".r-cal-btn")) {
-          openEditDrawer(rNum, false, e.target.closest(".r-cal-btn"));
+          openEditDrawer(rNum, e.target.closest(".r-cal-btn"));
           return;
         }
         if (e.target.closest(".r-keep-btn")) {
@@ -4420,6 +5531,12 @@
   });
 
   // Keep native cancellation (including a back gesture) in sync with editor state.
+  function closeBoardDrawers() {
+    // The destination owns focus during navigation, including history traversal.
+    closeEditDrawer({restoreFocus:false});
+    closeInboxDrawer({restoreFocus:false});
+  }
+
   var drawerClosers = { authModal: closeAuthModal, editDrawer: closeEditDrawer, inboxDrawer: closeInboxDrawer, rubricDrawer: closeRubric };
   Object.keys(drawerClosers).forEach(function(id) {
     document.getElementById(id).addEventListener("cancel", function(e) {
@@ -4467,7 +5584,7 @@
     if (e.key === "/" && !e.metaKey && !e.ctrlKey && !e.altKey && tag !== "INPUT" && tag !== "TEXTAREA" && tag !== "SELECT") {
       if (dialog) return;
       e.preventDefault();
-      var targetSearch = document.getElementById(activeView === "prs" ? "prQ" : "q");
+      var targetSearch = document.getElementById(activeView === "prs" ? "prQ" : (activeView === "clusters" ? "clusterQ" : "q"));
       if (targetSearch) targetSearch.focus();
     }
   });
@@ -4500,9 +5617,14 @@
 
   rebuildDerivedIndexes();
   SiteI18n.init();
-  initStateFromUrl();
+  compactClusters.addEventListener("change", function() {
+    if (activeView !== "clusters") return;
+    clusterNav = clusterPosition(clusterNav.opened, clusterNav.opened || clusterNav.cursor);
+    updateClusters();
+    if (clusterNav.opened) revealClusterDetail();
+  });
   syncHeaderHeightVar();
-  switchView(activeView);
+  restoreBoardEntry(initialReading);
 })();
 </script>
 </body>

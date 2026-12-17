@@ -432,7 +432,11 @@ func (s *Server) buildBootstrapPayloadJS(r *http.Request) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("window.TRIAGE_SESSION = %s;\nwindow.REPORT_DATASET = %s;\nwindow.TRIAGE_PENDING = %s;\nwindow.TRIAGE_EXCLUDED = %s;\nwindow.TRIAGE_SNAPSHOT_REVISION = %d;\n", sessJS, dsJS, pendJS, excludedJS, snapshot.Revision), nil
+	catalogJS, err := jsonutil.MarshalCompactJS(snapshot.RelationCatalog)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("window.TRIAGE_SESSION = %s;\nwindow.REPORT_DATASET = %s;\nwindow.TRIAGE_PENDING = %s;\nwindow.TRIAGE_EXCLUDED = %s;\nwindow.TRIAGE_SNAPSHOT_REVISION = %d;\nwindow.TRIAGE_RELATION_CATALOG = %s;\n", sessJS, dsJS, pendJS, excludedJS, snapshot.Revision, catalogJS), nil
 }
 
 var reInlineScriptClose = regexp.MustCompile(`(?i)</script`)
@@ -879,13 +883,10 @@ func (s *Server) handleGetState(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"session":            sess,
-		"dataset":            snapshot.Dataset,
-		"pending_candidates": snapshot.PendingCandidates,
-		"excluded_issues":    snapshot.ExcludedIssues,
-		"snapshot_revision":  snapshot.Revision,
-	})
+	writeJSON(w, http.StatusOK, struct {
+		store.WorkbenchSnapshot
+		Session any `json:"session"`
+	}{snapshot, sess})
 }
 
 func (s *Server) isSameOriginHeader(r *http.Request, origin string) bool {
@@ -1242,14 +1243,10 @@ func (s *Server) handleSyncPRs(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	ds, pending := snapshot.Dataset, snapshot.PendingCandidates
-	writeJSON(w, http.StatusOK, map[string]any{
-		"stats":              stats,
-		"dataset":            ds,
-		"pending_candidates": pending,
-		"excluded_issues":    snapshot.ExcludedIssues,
-		"snapshot_revision":  snapshot.Revision,
-	})
+	writeJSON(w, http.StatusOK, struct {
+		store.WorkbenchSnapshot
+		Stats any `json:"stats"`
+	}{snapshot, stats})
 }
 
 func (s *Server) handleSyncIssues(w http.ResponseWriter, r *http.Request) {
@@ -1330,14 +1327,10 @@ func (s *Server) handleSyncIssues(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	ds, pending := snapshot.Dataset, snapshot.PendingCandidates
-	writeJSON(w, http.StatusOK, map[string]any{
-		"result":             res,
-		"dataset":            ds,
-		"pending_candidates": pending,
-		"excluded_issues":    snapshot.ExcludedIssues,
-		"snapshot_revision":  snapshot.Revision,
-	})
+	writeJSON(w, http.StatusOK, struct {
+		store.WorkbenchSnapshot
+		Result any `json:"result"`
+	}{snapshot, res})
 }
 
 func setAuthVaryNoStoreHeaders(w http.ResponseWriter) {

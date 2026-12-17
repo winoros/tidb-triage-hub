@@ -13,14 +13,15 @@ let browser;
 before(async () => { browser = await chromium.launch(); });
 after(async () => { await browser?.close(); });
 
-async function openReport(t, dataset, query, pending = []) {
+async function openReport(t, dataset, query, pending = [], session = { permissions: { can_triage: true } }, catalog = null) {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   t.after(async () => { await page.close(); assert.deepEqual(errors, []); });
   const boot = 'window.REPORT_DATASET = ' + JSON.stringify(dataset) +
+    '; window.TRIAGE_RELATION_CATALOG = ' + JSON.stringify(catalog) +
     '; window.TRIAGE_PENDING = ' + JSON.stringify(pending) +
-    '; window.TRIAGE_SESSION = {permissions: {can_triage: true}};';
+    '; window.TRIAGE_SESSION = ' + JSON.stringify(session) + ';';
   const html = template.replace('<!--SERVER_INLINE_BUNDLE-->', () => '<script>' + i18n + '\n' + boot + '</script>');
   await page.route('**/*', route => route.request().isNavigationRequest()
     ? route.fulfill({ contentType: 'text/html', body: html })
